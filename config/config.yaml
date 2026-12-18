@@ -9,6 +9,7 @@ audio:
   device: default             # or the device name / index from `python -m sounddevice`
   silence_ms: 700             # stop recording after this much silence
   max_record_s: 8             # hard limit per command
+  vad_aggressiveness: 2       # 0-3; higher ignores more background noise
 
 stt:
   model: base.en              # faster-whisper model, int8 on CPU
@@ -19,6 +20,9 @@ llm:
   model: qwen3:4b             # any Ollama model with structured output
   timeout_s: 15
   max_steps: 8
+  keep_alive: 60m             # keep the model in memory between commands
+  num_ctx: 4096
+  think: false                # Qwen3 thinking mode off: much faster plans
 
 executor:
   step_delay_ms: 300          # pause between steps

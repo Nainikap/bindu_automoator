@@ -10,7 +10,7 @@ import queue
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, Callable
 
 
 class EventType(str, Enum):
@@ -42,9 +42,38 @@ class Event:
 
 bus: "queue.Queue[Event]" = queue.Queue()
 
+# Light observers (tray icon, log) are called synchronously on every emit.
+# They must be quick and must not raise; heavy work belongs on the bus consumer.
+_observers: list[Callable[[Event], None]] = []
+
+
+def subscribe(fn: Callable[[Event], None]) -> None:
+    _observers.append(fn)
+
+
+def unsubscribe(fn: Callable[[Event], None]) -> None:
+    if fn in _observers:
+        _observers.remove(fn)
+
 
 def emit(type_: EventType, **data: Any) -> Event:
-    """Put an event on the shared queue and return it."""
+    """Put an event on the shared queue, tell observers, and return it."""
     event = Event(type_, data)
     bus.put(event)
+    for fn in list(_observers):
+        try:
+            fn(event)
+        except Exception:  # an observer must never break the pipeline
+            pass
+    return event
+
+
+def notify(type_: EventType, **data: Any) -> Event:
+    """Tell observers only (no queue). Used for state changes and results."""
+    event = Event(type_, data)
+    for fn in list(_observers):
+        try:
+            fn(event)
+        except Exception:
+            pass
     return event

@@ -34,6 +34,7 @@ class AudioConfig(_Strict):
     device: str | int = "default"
     silence_ms: int = Field(700, ge=100, le=5000)
     max_record_s: int = Field(8, ge=1, le=30)
+    vad_aggressiveness: int = Field(2, ge=0, le=3)
 
 
 class SttConfig(_Strict):
@@ -46,6 +47,9 @@ class LlmConfig(_Strict):
     model: str = "qwen3:4b"
     timeout_s: int = Field(15, ge=1, le=120)
     max_steps: int = Field(8, ge=1, le=8)
+    keep_alive: str = "60m"
+    num_ctx: int = Field(4096, ge=1024, le=32768)
+    think: bool = False  # Qwen3 "thinking" is slow on CPU; plans don't need it
 
 
 class ExecutorConfig(_Strict):
@@ -86,3 +90,20 @@ def load_yaml(name: str) -> Any:
 
 def load_config() -> Config:
     return Config.model_validate(load_yaml("config.yaml"))
+
+
+def load_apps() -> dict[str, dict[str, str]]:
+    """apps.yaml: friendly name -> {target, window}."""
+    return {str(k).lower(): v for k, v in load_yaml("apps.yaml").items()}
+
+
+def load_sites() -> tuple[dict[str, str], dict[str, str]]:
+    """sites.yaml: (site name -> URL, engine -> search URL template)."""
+    raw = dict(load_yaml("sites.yaml"))
+    search = raw.pop("_search", {}) or {}
+    return {str(k).lower(): v for k, v in raw.items()}, search
+
+
+def load_commands() -> dict[str, dict[str, Any]]:
+    """commands.yaml: phrase -> one plan step {ability, args}."""
+    return dict(load_yaml("commands.yaml"))
