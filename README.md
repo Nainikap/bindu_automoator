@@ -24,13 +24,13 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 | Phase | What | State |
 | --- | --- | --- |
 | 0 | Machine setup (Python, Ollama, mic) | in progress |
-| 1 | Abilities and executor (typed plans) | code done, tested in dry run |
-| 2 | Fast path (typed text) | code done, tested |
-| 3 | LLM planner (typed text) | code done; golden-set score waits for the model |
-| 4 | Speech-to-text, push-to-talk | code done; needs a real-voice test |
-| 5 | Wake word | code done; threshold tuning needs a real-voice test |
-| 6 | Safety and tray UI | code done |
-| 7 | Packaged background app | build scripts ready; not built yet |
+| 1 | Abilities and executor (typed plans) | done, tested in dry run; try it for real with `--console` |
+| 2 | Fast path (typed text) | done, tested |
+| 3 | LLM planner (typed text) | code done; golden-set score (`--golden`) waits for the model |
+| 4 | Speech-to-text, push-to-talk | done, checked on synthetic speech; needs your 10-command voice test |
+| 5 | Wake word | done, checked on synthetic speech; threshold tuning needs your voice |
+| 6 | Safety and tray UI | done |
+| 7 | Packaged background app | `Bindu.exe` builds and starts; install task and a week of use to go |
 
 ## Requirements
 
