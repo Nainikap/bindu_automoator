@@ -24,13 +24,13 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 | Phase | What | State |
 | --- | --- | --- |
 | 0 | Machine setup (Python, Ollama, mic) | in progress |
-| 1 | Abilities and executor (typed plans) | not started |
-| 2 | Fast path (typed text) | not started |
-| 3 | LLM planner (typed text) | not started |
-| 4 | Speech-to-text, push-to-talk | not started |
-| 5 | Wake word | not started |
-| 6 | Safety and tray UI | not started |
-| 7 | Packaged background app | not started |
+| 1 | Abilities and executor (typed plans) | code done, tested in dry run |
+| 2 | Fast path (typed text) | code done, tested |
+| 3 | LLM planner (typed text) | code done; golden-set score waits for the model |
+| 4 | Speech-to-text, push-to-talk | code done; needs a real-voice test |
+| 5 | Wake word | code done; threshold tuning needs a real-voice test |
+| 6 | Safety and tray UI | code done |
+| 7 | Packaged background app | build scripts ready; not built yet |
 
 ## Requirements
 
@@ -57,6 +57,27 @@ Make sure Ollama is running and the model answers first:
 ollama run qwen3:4b "say hi"
 ```
 
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `python -m bindu` | Run the assistant: tray icon, wake word, push-to-talk |
+| `python -m bindu --console` | Type commands (or JSON plans) instead of speaking |
+| `python -m bindu --console --dry-run` | Same, but only print what would happen |
+| `python -m bindu --check` | Start-up check: microphone, models, Ollama |
+| `python -m bindu --mic-test` | Show the microphone level for 10 seconds |
+| `python -m bindu --listen` | Say one command and see what Whisper heard |
+| `python -m bindu --wake-test` | Show wake-word scores live (for tuning the threshold) |
+| `python -m bindu --download-models` | Fetch the wake-word and Whisper models for offline use |
+| `python -m bindu --golden` | Score the LLM planner on the 30 golden sentences |
+
+Using it:
+
+- Say **"Jarvis"**, wait for the beep, then say the command. Or hold **Ctrl+Alt+Space** while you speak.
+- **"Jarvis stop"** or **Ctrl+Alt+J** cancels a running command.
+- Risky steps (shutdown, restart, sleep, closing a window, Alt+F4) show a notification: press **Enter** to go ahead or **Esc** to cancel. After 10 seconds with no answer, Bindu cancels.
+- Beeps: one high beep = listening, low beep = not understood or failed, falling double beep = cancelled, rising double beep = waiting for confirmation.
+
 Windows settings (microphone access for desktop apps, power mode, notifications) are listed in the build plan under *Windows permissions and setup*.
 
 ## Project layout
@@ -67,8 +88,9 @@ bindu/            the Python package, one module per pipeline part
   stt/            faster-whisper wrapper
   brain/          router, Ollama client, prompts, plan validation
   abilities/      everything Bindu is allowed to do (registry + abilities)
-  ui/             tray icon and confirmation toasts
+  ui/             tray icon, global hotkeys, confirmations, beeps
   executor.py     runs plans, confirmations, stop
+  app.py          wires everything together (threads, start-up check)
 config/           config.yaml, apps.yaml, sites.yaml, commands.yaml
 assets/           icons, beep sounds, wake-word models
 tests/            pytest suite and the golden sentence → plan set

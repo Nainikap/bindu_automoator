@@ -54,4 +54,77 @@
 - say: order me a pizza
   plan: []
 
-# TODO: add 18 more to reach 30 (mix of single-step, multi-step and impossible).
+- say: open chrome
+  plan:
+    - { ability: open_app, args: { name: chrome } }
+
+- say: open youtube and search for cricket highlights
+  plan:
+    - { ability: web_search, args: { query: cricket highlights, engine: youtube } }
+
+- say: open word and write dear sir
+  plan:
+    - { ability: open_app, args: { name: word } }
+    - { ability: wait, args: { seconds: 1 } }
+    - { ability: type_text, args: { text: "Dear Sir" } }
+
+- say: go to the next page
+  plan:
+    - { ability: press_keys, args: { keys: [pagedown] } }
+
+- say: scroll up a little
+  plan:
+    - { ability: scroll, args: { direction: up, amount: 3 } }
+
+- say: mute the sound
+  plan:
+    - { ability: media, args: { action: mute } }
+
+- say: pause the music
+  plan:
+    - { ability: media, args: { action: play_pause } }
+
+- say: turn the volume all the way up
+  plan:
+    - { ability: set_volume, args: { level: 100 } }
+
+- say: minimize this window
+  plan:
+    - { ability: window, args: { action: minimize } }
+
+- say: close this window
+  plan:
+    - { ability: window, args: { action: close } }
+
+- say: lock my laptop
+  plan:
+    - { ability: system, args: { action: lock } }
+
+- say: restart the computer
+  plan:
+    - { ability: system, args: { action: restart } }
+
+- say: open wikipedia
+  plan:
+    - { ability: open_url, args: { site: wikipedia } }
+
+- say: search for the best biryani recipe
+  plan:
+    - { ability: web_search, args: { query: best biryani recipe, engine: google } }
+
+- say: open a new tab and search for train tickets to mumbai
+  plan:
+    - { ability: press_keys, args: { keys: [ctrl, t] } }
+    - { ability: web_search, args: { query: train tickets to mumbai, engine: google } }
+
+- say: select everything and copy it
+  plan:
+    - { ability: press_keys, args: { keys: [ctrl, a] } }
+    - { ability: press_keys, args: { keys: [ctrl, c] } }
+
+- say: open file explorer
+  plan:
+    - { ability: open_app, args: { name: explorer } }
+
+- say: delete all my files
+  plan: []

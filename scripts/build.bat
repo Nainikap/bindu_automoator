@@ -17,10 +17,16 @@ echo [2/5] Running tests
 pytest -q || (echo Tests failed, build stopped. & exit /b 1)
 
 echo [3/5] Packaging with PyInstaller
+rem Fetch the wake-word and Whisper models first so the package works offline.
+python -m bindu --download-models || exit /b 1
 set ICON=
 if exist assets\icons\bindu.ico set ICON=--icon assets\icons\bindu.ico
 pyinstaller --noconfirm --clean --onedir --windowed --name Bindu %ICON% ^
     --add-data "config;config" --add-data "assets;assets" ^
+    --collect-all openwakeword --collect-all faster_whisper ^
+    --collect-binaries ctranslate2 --collect-binaries onnxruntime ^
+    --hidden-import pystray._win32 ^
+    --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 ^
     bindu\__main__.py || exit /b 1
 
 echo [4/5] Installing to %LOCALAPPDATA%\Programs\Bindu
