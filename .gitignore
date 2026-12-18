@@ -15,6 +15,7 @@ Bindu-*.zip
 # Large model files (download them, don't commit them)
 assets/models/whisper/
 assets/models/**/*.bin
+assets/models/**/*.tflite
 
 # Recordings and logs, if kept locally while debugging
 *.wav

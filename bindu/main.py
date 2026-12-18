@@ -95,9 +95,9 @@ def console(config, dry_run: bool) -> int:
 
         backend = WindowsBackend()
     brain = Brain(config, backend, ConsoleConfirmer(), CommandLog(LOG_DIR, config.privacy.log_days))
-    print(f"Bindu {__version__} console{' (dry run)' if dry_run else ''}. "
-          "Type a command, a JSON plan, or 'quit'. Keys go to the window that has focus,")
-    print("so give the command, then click into the target app within the first step's delay if needed.")
+    print(f"Bindu {__version__} console{' (dry run)' if dry_run else ''}. Type a command, a JSON plan, or 'quit'.")
+    if not dry_run:
+        print("Keys and typing go to whichever window has focus. Ctrl+C or 'quit' to leave.")
     while True:
         try:
             line = input("bindu> ").strip()

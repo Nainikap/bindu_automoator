@@ -25,7 +25,7 @@ def test_chat_sends_schema_and_returns_content():
     assert seen["format"] == {"type": "object"}
     assert seen["options"]["temperature"] == 0
     assert seen["stream"] is False and seen["think"] is False
-    assert seen["model"] == "qwen3:4b" and seen["keep_alive"] == "60m"
+    assert seen["model"] == "qwen3.5:4b" and seen["keep_alive"] == "60m"
 
 
 def test_missing_model():
@@ -42,7 +42,7 @@ def test_ollama_down():
 
 
 def test_check_model_pulled():
-    tags = {"models": [{"name": "qwen3:4b"}, {"name": "llama3.2:latest"}]}
+    tags = {"models": [{"name": "qwen3.5:4b"}, {"name": "llama3.2:latest"}]}
     client(lambda r: httpx.Response(200, json=tags)).check()
     with pytest.raises(LLMError, match="not pulled"):
         client(lambda r: httpx.Response(200, json={"models": []})).check()

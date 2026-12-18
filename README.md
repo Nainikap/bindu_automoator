@@ -36,7 +36,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 
 - Windows 10 or 11, 64-bit, run as a normal user (never as administrator)
 - Python 3.11, 64-bit
-- [Ollama](https://ollama.com) with a small tool-calling model, e.g. `ollama pull qwen3:4b`
+- [Ollama](https://ollama.com) with a small tool-calling model, e.g. `ollama pull qwen3.5:4b`
 - About 4–5 GB of free RAM while running
 
 ## Getting started
@@ -54,7 +54,7 @@ python -m bindu --console
 Make sure Ollama is running and the model answers first:
 
 ```powershell
-ollama run qwen3:4b "say hi"
+ollama run qwen3.5:4b "say hi"
 ```
 
 ## Commands

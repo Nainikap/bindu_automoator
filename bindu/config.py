@@ -44,7 +44,7 @@ class SttConfig(_Strict):
 
 class LlmConfig(_Strict):
     host: str = "http://127.0.0.1:11434"
-    model: str = "qwen3:4b"
+    model: str = "qwen3.5:4b"
     timeout_s: int = Field(15, ge=1, le=120)
     max_steps: int = Field(8, ge=1, le=8)
     keep_alive: str = "60m"

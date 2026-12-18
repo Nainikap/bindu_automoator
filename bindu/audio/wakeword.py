@@ -39,6 +39,8 @@ def download_models(names: list[str]) -> Path:
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     utils.download_models(model_names=names, target_directory=str(MODEL_DIR))
+    for extra in [*MODEL_DIR.glob("*.tflite"), MODEL_DIR / "silero_vad.onnx"]:  # not used by Bindu
+        extra.unlink(missing_ok=True)
     return MODEL_DIR
 
 

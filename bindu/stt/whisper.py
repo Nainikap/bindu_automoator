@@ -39,13 +39,13 @@ class Transcriber:
             from faster_whisper import WhisperModel
 
             t0 = time.perf_counter()
-            self._model = WhisperModel(
-                self.model_name,
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=self.cpu_threads,
-                download_root=self.download_root,
-            )
+            kwargs = dict(device="cpu", compute_type="int8", cpu_threads=self.cpu_threads,
+                          download_root=self.download_root)
+            try:  # offline first: never touch the network when the model is already here
+                self._model = WhisperModel(self.model_name, local_files_only=True, **kwargs)
+            except Exception:
+                log.info("whisper %s not found locally, downloading", self.model_name)
+                self._model = WhisperModel(self.model_name, **kwargs)
             log.info("whisper %s loaded in %.1f s", self.model_name, time.perf_counter() - t0)
 
     def transcribe(self, audio: np.ndarray) -> str:
