@@ -1,0 +1,33 @@
+# Bindu main settings. A copy in %LOCALAPPDATA%\Bindu\config\ overrides this file.
+
+wake_word:
+  engine: openwakeword        # or porcupine
+  model: hey_jarvis           # custom "bindu" model comes in version 2
+  threshold: 0.5              # raise to 0.6-0.7 if it wakes up randomly
+
+audio:
+  device: default             # or the device name / index from `python -m sounddevice`
+  silence_ms: 700             # stop recording after this much silence
+  max_record_s: 8             # hard limit per command
+
+stt:
+  model: base.en              # faster-whisper model, int8 on CPU
+  language: en
+
+llm:
+  host: http://127.0.0.1:11434
+  model: qwen3:4b             # any Ollama model with structured output
+  timeout_s: 15
+  max_steps: 8
+
+executor:
+  step_delay_ms: 300          # pause between steps
+  confirm_timeout_s: 10       # no answer = cancel
+
+hotkeys:
+  panic: ctrl+alt+j           # cancels the remaining steps
+  push_to_talk: ctrl+alt+space
+
+privacy:
+  keep_audio: false           # never write audio to disk unless true
+  log_days: 7

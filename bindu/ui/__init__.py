@@ -1,0 +1,2 @@
+"""Tray icon and toasts.
+"""

@@ -1,0 +1,13 @@
+# Websites that open_url may open, in the default browser. Anything not listed is rejected.
+
+google: https://www.google.com
+youtube: https://www.youtube.com
+gmail: https://mail.google.com
+wikipedia: https://en.wikipedia.org
+github: https://github.com
+maps: https://maps.google.com
+
+# Search URL templates used by web_search. {query} is URL-encoded.
+_search:
+  google: https://www.google.com/search?q={query}
+  youtube: https://www.youtube.com/results?search_query={query}

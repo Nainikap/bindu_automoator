@@ -1,0 +1,24 @@
+# Fast path: exact phrases that become a one-step plan without the LLM.
+# Matching is case-insensitive and ignores trailing punctuation.
+# Each entry is one plan step: { ability, args }.
+
+"next page":       { ability: press_keys, args: { keys: [pagedown] } }
+"previous page":   { ability: press_keys, args: { keys: [pageup] } }
+"scroll down":     { ability: scroll, args: { direction: down, amount: 5 } }
+"scroll up":       { ability: scroll, args: { direction: up, amount: 5 } }
+"volume up":       { ability: set_volume, args: { change: 10 } }
+"volume down":     { ability: set_volume, args: { change: -10 } }
+"mute":            { ability: media, args: { action: mute } }
+"play":            { ability: media, args: { action: play_pause } }
+"pause":           { ability: media, args: { action: play_pause } }
+"next song":       { ability: media, args: { action: next } }
+"previous song":   { ability: media, args: { action: previous } }
+"minimize":        { ability: window, args: { action: minimize } }
+"maximize":        { ability: window, args: { action: maximize } }
+"switch window":   { ability: window, args: { action: switch } }
+"show desktop":    { ability: window, args: { action: show_desktop } }
+"save":            { ability: press_keys, args: { keys: [ctrl, s] } }
+"undo":            { ability: press_keys, args: { keys: [ctrl, z] } }
+"new tab":         { ability: press_keys, args: { keys: [ctrl, t] } }
+"close tab":       { ability: press_keys, args: { keys: [ctrl, w] } }
+"lock the laptop": { ability: system, args: { action: lock } }

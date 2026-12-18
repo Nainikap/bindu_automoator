@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# PyInstaller
+build/
+dist/
+*.spec
+Bindu-*.zip
+
+# Large model files (download them, don't commit them)
+assets/models/whisper/
+assets/models/**/*.bin
+
+# Recordings and logs, if kept locally while debugging
+*.wav
+logs/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Claude Code local settings
+.claude/settings.local.json

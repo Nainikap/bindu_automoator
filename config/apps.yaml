@@ -1,0 +1,26 @@
+# Apps that open_app may launch. Anything not listed here is rejected.
+# key: the friendly name the LLM uses
+# target: what is passed to os.startfile (an exe on PATH, a full path, or a shell: URI)
+# window: part of the window title, used to bring it to the front
+
+notepad:
+  target: notepad.exe
+  window: Notepad
+calculator:
+  target: calc.exe
+  window: Calculator
+chrome:
+  target: chrome.exe
+  window: Google Chrome
+word:
+  target: winword.exe
+  window: Word
+excel:
+  target: excel.exe
+  window: Excel
+powerpoint:
+  target: powerpnt.exe
+  window: PowerPoint
+explorer:
+  target: explorer.exe
+  window: File Explorer

@@ -1,0 +1,88 @@
+"""Loads and checks the YAML config files.
+
+The defaults ship in ``config/`` next to the code. A user copy in
+``%LOCALAPPDATA%\\Bindu\\config`` overrides them, so a rebuild never overwrites
+personal settings.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+PACKAGE_CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+USER_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bindu"
+USER_CONFIG_DIR = USER_DIR / "config"
+LOG_DIR = USER_DIR / "logs"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class WakeWordConfig(_Strict):
+    engine: Literal["openwakeword", "porcupine"] = "openwakeword"
+    model: str = "hey_jarvis"
+    threshold: float = Field(0.5, ge=0.0, le=1.0)
+
+
+class AudioConfig(_Strict):
+    device: str | int = "default"
+    silence_ms: int = Field(700, ge=100, le=5000)
+    max_record_s: int = Field(8, ge=1, le=30)
+
+
+class SttConfig(_Strict):
+    model: str = "base.en"
+    language: str = "en"
+
+
+class LlmConfig(_Strict):
+    host: str = "http://127.0.0.1:11434"
+    model: str = "qwen3:4b"
+    timeout_s: int = Field(15, ge=1, le=120)
+    max_steps: int = Field(8, ge=1, le=8)
+
+
+class ExecutorConfig(_Strict):
+    step_delay_ms: int = Field(300, ge=0, le=5000)
+    confirm_timeout_s: int = Field(10, ge=1, le=60)
+
+
+class HotkeysConfig(_Strict):
+    panic: str = "ctrl+alt+j"
+    push_to_talk: str = "ctrl+alt+space"
+
+
+class PrivacyConfig(_Strict):
+    keep_audio: bool = False
+    log_days: int = Field(7, ge=1, le=365)
+
+
+class Config(_Strict):
+    wake_word: WakeWordConfig = WakeWordConfig()
+    audio: AudioConfig = AudioConfig()
+    stt: SttConfig = SttConfig()
+    llm: LlmConfig = LlmConfig()
+    executor: ExecutorConfig = ExecutorConfig()
+    hotkeys: HotkeysConfig = HotkeysConfig()
+    privacy: PrivacyConfig = PrivacyConfig()
+
+
+def config_path(name: str) -> Path:
+    """Return the user copy of a config file if it exists, else the default."""
+    user = USER_CONFIG_DIR / name
+    return user if user.exists() else PACKAGE_CONFIG_DIR / name
+
+
+def load_yaml(name: str) -> Any:
+    with config_path(name).open(encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_config() -> Config:
+    return Config.model_validate(load_yaml("config.yaml"))

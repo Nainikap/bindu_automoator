@@ -1,0 +1,57 @@
+# Golden set: sentence -> expected plan. Phase 3 is done when 27 of 30 pass.
+# Run after every prompt or model change; the score must not drop.
+# An empty plan means "not understood / impossible": Bindu should do nothing.
+
+- say: open notepad and type milk eggs bread
+  plan:
+    - { ability: open_app, args: { name: notepad } }
+    - { ability: wait, args: { seconds: 1 } }
+    - { ability: type_text, args: { text: "milk, eggs, bread" } }
+
+- say: open notepad, type my shopping list and save it
+  plan:
+    - { ability: open_app, args: { name: notepad } }
+    - { ability: wait, args: { seconds: 1 } }
+    - { ability: type_text, args: { text: "my shopping list" } }
+    - { ability: press_keys, args: { keys: [ctrl, s] } }
+
+- say: search youtube for lofi music
+  plan:
+    - { ability: web_search, args: { query: lofi music, engine: youtube } }
+
+- say: google the weather in pune
+  plan:
+    - { ability: web_search, args: { query: weather in pune, engine: google } }
+
+- say: open gmail
+  plan:
+    - { ability: open_url, args: { site: gmail } }
+
+- say: turn the volume down a bit
+  plan:
+    - { ability: set_volume, args: { change: -10 } }
+
+- say: set the volume to 30
+  plan:
+    - { ability: set_volume, args: { level: 30 } }
+
+- say: scroll down a lot
+  plan:
+    - { ability: scroll, args: { direction: down, amount: 15 } }
+
+- say: open the calculator
+  plan:
+    - { ability: open_app, args: { name: calculator } }
+
+- say: skip this song
+  plan:
+    - { ability: media, args: { action: next } }
+
+- say: shut down the laptop
+  plan:
+    - { ability: system, args: { action: shutdown } }
+
+- say: order me a pizza
+  plan: []
+
+# TODO: add 18 more to reach 30 (mix of single-step, multi-step and impossible).
