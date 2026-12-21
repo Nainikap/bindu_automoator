@@ -1,9 +1,14 @@
 """Fast path vs LLM path.
 
 The transcript is normalised (lower case, no punctuation, no leading wake
-word or "please"). If it then exactly matches a phrase in commands.yaml it
-becomes a one-step plan at once. "stop" / "cancel" stop the running command.
-Everything else goes to the LLM planner.
+word or "please"). Then, in order:
+1. "stop" / "cancel" stop the running command;
+2. an exact phrase from commands.yaml becomes its one-step plan;
+3. a few common single-step shapes are recognised directly: "open <app or
+   site>", "search [youtube] for <x>", "set the volume to <n>";
+4. everything else goes to the LLM planner.
+Steps 2 and 3 take milliseconds; the LLM takes seconds, so the fast path is
+worth widening for anything said often.
 """
 
 from __future__ import annotations
@@ -57,6 +62,16 @@ class Router:
         if problems:
             raise ValueError("\n".join(problems))
 
+        self.ctx = ctx
+        self.max_steps = max_steps
+        # "open X": apps by key or window title ("file explorer"), sites by key
+        self.open_targets: dict[str, dict] = {}
+        for key, app in ctx.apps.items():
+            for name in {key, str(app.get("window", "")).lower()} - {""}:
+                self.open_targets[name] = {"ability": "open_app", "args": {"name": key}}
+        for key in ctx.sites:
+            self.open_targets.setdefault(key, {"ability": "open_url", "args": {"site": key}})
+
     def route(self, text: str) -> Route:
         t = normalise(text)
         if not t:
@@ -64,6 +79,38 @@ class Router:
         if t in STOP_PHRASES:
             return Route("stop", t)
         plan = self.fast.get(t)
+        if plan is None:
+            plan = self._pattern(t)
         if plan is not None:
             return Route("fast", t, plan)
         return Route("llm", t)
+
+    def _pattern(self, t: str) -> ValidPlan | None:
+        if re.search(r"\b(and|then|after|before)\b", t):
+            return None  # more than one thing: let the LLM plan it
+        step = None
+        m = re.fullmatch(r"(?:open|launch|start|go to)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site)?", t)
+        if m and m.group(1) in self.open_targets:
+            step = self.open_targets[m.group(1)]
+        if step is None:
+            m = (re.fullmatch(r"search (?:on )?youtube for (.+)", t)
+                 or re.fullmatch(r"search (?:for )?(.+?) on youtube", t)
+                 or re.fullmatch(r"youtube search (?:for )?(.+)", t))
+            if m:
+                step = {"ability": "web_search", "args": {"query": m.group(1), "engine": "youtube"}}
+        if step is None:
+            m = (re.fullmatch(r"(?:google|look up|search google for|search for|search) (?!youtube\b)(.+?)(?: on google)?", t))
+            if m:
+                step = {"ability": "web_search", "args": {"query": m.group(1), "engine": "google"}}
+        if step is None:
+            m = re.fullmatch(r"(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent)?", t)
+            if m and int(m.group(1)) <= 100:
+                step = {"ability": "set_volume", "args": {"level": int(m.group(1))}}
+        if step is None:
+            return None
+        if step["ability"] == "web_search":  # "google the weather" -> "weather"
+            step["args"]["query"] = re.sub(r"^(?:the|a|an) ", "", step["args"]["query"])
+        try:
+            return validate({"steps": [step]}, self.ctx, self.max_steps)
+        except PlanError:
+            return None

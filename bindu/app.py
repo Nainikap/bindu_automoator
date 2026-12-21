@@ -281,7 +281,7 @@ class VoiceApp:
                 problems.append(f"{name}: {e}")
         try:
             self.brain.llm.check()
-            self.brain.llm.warm_up()
+            self.brain.planner.warm_up()
         except LLMError as e:
             problems.append(f"LLM: {e} (fast commands still work)")
         return problems
@@ -292,7 +292,7 @@ class VoiceApp:
             time.sleep(30)
             try:
                 self.brain.llm.check()
-                self.brain.llm.warm_up()
+                self.brain.planner.warm_up()
             except LLMError:
                 continue
             log.info("LLM is ready now")

@@ -18,7 +18,7 @@ stt:
 llm:
   host: http://127.0.0.1:11434
   model: qwen3.5:4b           # any Ollama model with structured output (`ollama list`)
-  timeout_s: 15
+  timeout_s: 30                # a 4B model on battery can need 10+ s
   max_steps: 8
   keep_alive: 60m             # keep the model in memory between commands
   num_ctx: 4096

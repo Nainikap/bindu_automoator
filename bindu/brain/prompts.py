@@ -19,10 +19,8 @@ EXAMPLES: list[tuple[str, dict[str, Any]]] = [
         {
             "steps": [
                 {"ability": "open_app", "args": {"name": "notepad"}},
-                {"ability": "wait", "args": {"seconds": 1}},
                 {"ability": "type_text", "args": {"text": "milk, eggs, bread"}},
-            ],
-            "reason": "",
+            ]
         },
     ),
     (
@@ -31,8 +29,7 @@ EXAMPLES: list[tuple[str, dict[str, Any]]] = [
             "steps": [
                 {"ability": "web_search", "args": {"query": "relaxing piano", "engine": "youtube"}},
                 {"ability": "set_volume", "args": {"change": -10}},
-            ],
-            "reason": "",
+            ]
         },
     ),
     (
@@ -40,6 +37,14 @@ EXAMPLES: list[tuple[str, dict[str, Any]]] = [
         {"steps": [], "reason": "Booking flights is not one of my abilities."},
     ),
 ]
+
+
+def to_compact(plan: dict[str, Any]) -> dict[str, Any]:
+    """{"ability": a, "args": x} steps -> {a: x}: fewer tokens for the model to write."""
+    out: dict[str, Any] = {"steps": [{s["ability"]: s.get("args", {})} for s in plan.get("steps", [])]}
+    if plan.get("reason"):
+        out["reason"] = plan["reason"]
+    return out
 
 
 def _type_of(prop: dict[str, Any]) -> str:
@@ -69,46 +74,45 @@ def signature(ability: registry.Ability, ctx: Context) -> str:
     return f"{ability.name}({', '.join(parts)})"
 
 
+# Short hints only where the signature alone is ambiguous. Every token here is
+# re-read on every command (qwen3.5 cannot reuse Ollama's prompt cache), so
+# the prompt is kept as small as it can be without hurting accuracy.
+HINTS = {
+    "open_url": "open a listed website; prefer this over opening a browser",
+    "web_search": "search the web or YouTube",
+    "press_keys": "shortcut in the active window, e.g. [\"ctrl\",\"s\"] = save, [\"pagedown\"] = next page",
+    "set_volume": "level = exact; change = up/down (a bit 10, a lot 30)",
+    "window": "acts on the active window; switch = previous window",
+    "wait": "only if the user asks to wait",
+}
+
+
 def system_prompt(ctx: Context, max_steps: int = 8) -> str:
     lines = []
     for a in registry.offered():
-        note = " [asks the user to confirm]" if a.risk == "confirm" else ""
-        lines.append(f"- {signature(a, ctx)}: {a.description}{note}")
+        hint = HINTS.get(a.name)
+        lines.append(f"- {signature(a, ctx)}" + (f": {hint}" if hint else ""))
     examples = "\n".join(
-        f"User: {text}\nJSON: {json.dumps(plan, ensure_ascii=False)}" for text, plan in EXAMPLES
+        f"{text} -> {json.dumps(to_compact(plan), ensure_ascii=False)}" for text, plan in EXAMPLES
     )
-    return f"""You control a Windows laptop for the user. Turn the user's spoken command into a short plan of steps.
-
-Abilities (use ONLY these, with ONLY the listed values; "?" means optional):
+    return f"""Turn a spoken command for a Windows laptop into JSON steps.
+Abilities ("?" = optional; use only listed values):
 {chr(10).join(lines)}
-
-Rules:
-- Return JSON only: {{"steps": [{{"ability": ..., "args": {{...}}}}], "reason": ""}}.
-- At most {max_steps} steps, in the order they should happen.
-- open_app brings the app to the front. Add a wait of about 1 second before typing into an app you just opened.
-- type_text: type what the user asked for, with natural punctuation. Do not add anything else.
-- Keyboard shortcuts go in press_keys, modifiers first, e.g. save is ["ctrl", "s"].
-- A website that is not in the open_url list: use web_search instead.
-- set_volume: use level for an exact number, change for "up"/"down" (a little = 10, a lot = 30).
-- The text comes from speech recognition and may contain small mistakes; read it sensibly.
-- If the command is unclear, unsafe, or impossible with these abilities, return no steps and give a short reason. Never guess.
-
+Rules: each step is {{"<ability>": {{args}}}}; at most {max_steps} steps, as few as possible. open_app already waits for the window, so type straight after. type_text types only what was asked. Speech recognition may garble words; read sensibly. If unclear or impossible, return {{"steps": [], "reason": "<why>"}}; never guess.
 Examples:
 {examples}"""
 
 
 def plan_schema(ctx: Context, max_steps: int = 8) -> dict[str, Any]:
-    """JSON schema for Ollama's `format`: each step is one ability with its own args."""
+    """JSON schema for Ollama's `format`. Each step is {"<ability>": {args}} (see to_compact)."""
     variants = []
     for a in registry.offered():
         variants.append(
             {
                 "type": "object",
-                "properties": {
-                    "ability": {"type": "string", "enum": [a.name]},
-                    "args": a.json_schema(ctx),
-                },
-                "required": ["ability", "args"],
+                "properties": {a.name: a.json_schema(ctx)},
+                "required": [a.name],
+                "additionalProperties": False,
             }
         )
     return {
@@ -117,5 +121,5 @@ def plan_schema(ctx: Context, max_steps: int = 8) -> dict[str, Any]:
             "steps": {"type": "array", "maxItems": max_steps, "items": {"anyOf": variants}},
             "reason": {"type": "string"},
         },
-        "required": ["steps", "reason"],
+        "required": ["steps"],
     }

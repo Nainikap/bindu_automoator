@@ -113,7 +113,7 @@ def test_planner_not_understood(ctx):
 
 def test_schema_and_prompt_cover_all_abilities(ctx):
     schema = prompts.plan_schema(ctx)
-    names = [v["properties"]["ability"]["enum"][0] for v in schema["properties"]["steps"]["items"]["anyOf"]]
+    names = [v["required"][0] for v in schema["properties"]["steps"]["items"]["anyOf"]]
     prompt = prompts.system_prompt(ctx)
     assert len(names) == 11
     for name in names:
@@ -125,3 +125,21 @@ def test_schema_and_prompt_cover_all_abilities(ctx):
 def test_prompt_examples_are_valid_plans(ctx):
     for _text, plan in prompts.EXAMPLES:
         validate(plan, ctx)
+
+
+def test_compact_steps_are_accepted(ctx):
+    p = validate({"steps": [{"open_app": {"name": "notepad"}}, {"type_text": {"text": "hi"}}]}, ctx)
+    assert [s.ability for s in p.steps] == ["open_app", "type_text"]
+    assert prompts.to_compact({"steps": [{"ability": "media", "args": {"action": "mute"}}], "reason": ""}) == {
+        "steps": [{"media": {"action": "mute"}}]
+    }
+
+
+def test_golden_matcher_ignores_wait():
+    from bindu.golden import steps_match
+
+    exp = [{"ability": "open_app", "args": {"name": "notepad"}}, {"ability": "wait", "args": {"seconds": 1}},
+           {"ability": "type_text", "args": {"text": "Milk, eggs, bread"}}]
+    got = [{"ability": "open_app", "args": {"name": "notepad"}}, {"ability": "type_text", "args": {"text": "milk eggs bread"}}]
+    assert steps_match(exp, got)
+    assert not steps_match(exp, got[:1])

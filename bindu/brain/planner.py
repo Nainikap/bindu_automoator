@@ -78,6 +78,8 @@ def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
             raw = json.loads(raw)
         except json.JSONDecodeError as e:
             raise PlanError([f"not valid JSON: {e.msg}"]) from None
+    if isinstance(raw, dict):
+        raw = _expand_compact(raw)
     try:
         plan = raw if isinstance(raw, Plan) else Plan.model_validate(raw)
     except ValidationError as e:
@@ -110,6 +112,21 @@ def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
     return ValidPlan(steps, plan.reason.strip())
 
 
+def _expand_compact(raw: dict[str, Any]) -> dict[str, Any]:
+    """Accept the compact {"<ability>": {args}} step form the LLM writes."""
+    steps = raw.get("steps")
+    if not isinstance(steps, list):
+        return raw
+    out = []
+    for step in steps:
+        if isinstance(step, dict) and "ability" not in step and len(step) == 1:
+            (name, args), = step.items()
+            out.append({"ability": name, "args": args if args is not None else {}})
+        else:
+            out.append(step)
+    return {**raw, "steps": out}
+
+
 # --- LLM planning loop ---------------------------------------------------------
 
 
@@ -136,6 +153,10 @@ class Planner:
         self.max_steps = max_steps
         self.system_prompt = prompts.system_prompt(ctx, max_steps)
         self.schema = prompts.plan_schema(ctx, max_steps)
+
+    def warm_up(self) -> None:
+        """Load the model and cache the system prompt (see OllamaClient.warm_up)."""
+        self.client.warm_up(self.system_prompt)
 
     def plan(self, text: str) -> PlanOutcome:
         messages = [

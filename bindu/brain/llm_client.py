@@ -50,7 +50,8 @@ class OllamaClient:
             "stream": False,
             "keep_alive": self.cfg.keep_alive,
             "think": self.cfg.think,
-            "options": {"temperature": 0, "num_ctx": self.cfg.num_ctx},
+            # presence_penalty 0: some models ship 1.5, which punishes the repeated JSON keys
+            "options": {"temperature": 0, "top_k": 1, "presence_penalty": 0, "num_ctx": self.cfg.num_ctx},
             "format": schema,
             "messages": messages,
         }
@@ -73,8 +74,15 @@ class OllamaClient:
         if wanted not in names and self.cfg.model not in names:
             raise LLMError(f"model '{self.cfg.model}' not pulled (have: {', '.join(names) or 'none'})")
 
-    def warm_up(self) -> None:
-        """Load the model into memory so the first real command is not slow."""
+    def warm_up(self, system_prompt: str | None = None) -> None:
+        """Load the model, and read the system prompt once so Ollama caches it.
+
+        Reading the ~800-token prompt costs 10+ s on a laptop CPU the first
+        time; after that Ollama reuses it and only the user's words are new.
+        """
+        messages = [{"role": "user", "content": "hi"}]
+        if system_prompt:
+            messages.insert(0, {"role": "system", "content": system_prompt})
         self._post(
             "/api/chat",
             {
@@ -82,10 +90,10 @@ class OllamaClient:
                 "stream": False,
                 "keep_alive": self.cfg.keep_alive,
                 "think": self.cfg.think,
-                "options": {"num_predict": 1},
-                "messages": [{"role": "user", "content": "hi"}],
+                "options": {"num_predict": 1, "num_ctx": self.cfg.num_ctx},
+                "messages": messages,
             },
-            timeout=120.0,  # loading a 4B model from disk can take a while the first time
+            timeout=180.0,  # loading a 4B model from disk can take a while the first time
         )
 
     def close(self) -> None:
