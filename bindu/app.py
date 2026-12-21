@@ -267,23 +267,27 @@ class VoiceApp:
             notify(EventType.STATE, state=State.PAUSED if self.paused else State.LISTENING)
 
     # --- start-up -----------------------------------------------------------
-    def startup_check(self) -> list[str]:
+    def startup_check(self, report: Callable[[str], None] | None = None) -> list[str]:
         """Mic, wake-word model, Whisper and Ollama. Returns the problems found."""
+        report = report or (lambda _msg: None)
         problems: list[str] = []
-        try:
-            self.mic.start()
-        except Exception as e:
-            problems.append(f"microphone: {e}")
-        for name, load in (("wake word", self.wake.load), ("speech-to-text", self.stt.load)):
+
+        def step(name: str, fn: Callable[[], None], hint: str = "") -> None:
+            t0 = time.perf_counter()
+            report(f"{name}...")
             try:
-                load()
+                fn()
+                report(f"{name}: ok ({time.perf_counter() - t0:.1f} s)")
             except Exception as e:
-                problems.append(f"{name}: {e}")
-        try:
-            self.brain.llm.check()
-            self.brain.planner.warm_up()
-        except LLMError as e:
-            problems.append(f"LLM: {e} (fast commands still work)")
+                problems.append(f"{name}: {e}{hint}")
+                report(f"{name}: FAILED ({time.perf_counter() - t0:.1f} s): {e}")
+
+        step("microphone", self.mic.start)
+        step("wake word", self.wake.load)
+        step("speech-to-text", self.stt.load)
+        step("LLM (Ollama)", self.brain.llm.check, " (fast commands still work)")
+        if not any(p.startswith("LLM") for p in problems):
+            step("LLM warm-up", self.brain.planner.warm_up, " (fast commands still work)")
         return problems
 
     def _retry_llm(self) -> None:

@@ -45,10 +45,12 @@ class SttConfig(_Strict):
 class LlmConfig(_Strict):
     host: str = "http://127.0.0.1:11434"
     model: str = "qwen3.5:4b"
-    timeout_s: int = Field(15, ge=1, le=120)
+    timeout_s: int = Field(30, ge=1, le=120)
     max_steps: int = Field(8, ge=1, le=8)
     keep_alive: str = "60m"
-    num_ctx: int = Field(4096, ge=1024, le=32768)
+    # None = use whatever context Ollama has loaded. A value that differs from
+    # the loaded one makes Ollama reload the whole model (minutes on battery).
+    num_ctx: int | None = Field(None, ge=2048, le=32768)
     think: bool = False  # Qwen3 "thinking" is slow on CPU; plans don't need it
 
 

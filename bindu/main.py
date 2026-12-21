@@ -138,7 +138,7 @@ def check(config) -> int:
 
     app = VoiceApp(config, dry_run=True, with_tray=False)
     t0 = time.perf_counter()
-    problems = app.startup_check()
+    problems = app.startup_check(report=lambda m: print(f"  {m}", flush=True))
     app.mic.stop()
     print(f"microphone : {app.mic.device_name()}")
     print(f"wake word  : {config.wake_word.model} (threshold {config.wake_word.threshold})")

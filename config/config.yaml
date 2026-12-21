@@ -21,7 +21,7 @@ llm:
   timeout_s: 30                # a 4B model on battery can need 10+ s
   max_steps: 8
   keep_alive: 60m             # keep the model in memory between commands
-  num_ctx: 4096
+  num_ctx: null               # null = keep Ollama's loaded context (changing it reloads the model)
   think: false                # Qwen3 thinking mode off: much faster plans
 
 executor:

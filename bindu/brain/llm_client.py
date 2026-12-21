@@ -35,7 +35,10 @@ class OllamaClient:
         try:
             r = self.http.post(path, json=payload, timeout=timeout or httpx.USE_CLIENT_DEFAULT)
         except httpx.TimeoutException as e:
-            raise LLMError(f"Ollama did not answer within {self.cfg.timeout_s} s") from e
+            raise LLMError(
+                f"Ollama did not answer within {timeout or self.cfg.timeout_s:.0f} s "
+                "(is it reloading the model? see `ollama ps`)"
+            ) from e
         except httpx.HTTPError as e:
             raise LLMError(f"cannot reach Ollama at {self.cfg.host}: {e}") from e
         if r.status_code == 404:
@@ -44,6 +47,11 @@ class OllamaClient:
             raise LLMError(f"Ollama error {r.status_code}: {r.text[:200]}")
         return r.json()
 
+    def _options(self, **opts: Any) -> dict[str, Any]:
+        if self.cfg.num_ctx:
+            opts["num_ctx"] = self.cfg.num_ctx
+        return opts
+
     def chat(self, messages: list[dict[str, str]], schema: dict[str, Any], timeout: float | None = None) -> str:
         payload = {
             "model": self.cfg.model,
@@ -51,7 +59,7 @@ class OllamaClient:
             "keep_alive": self.cfg.keep_alive,
             "think": self.cfg.think,
             # presence_penalty 0: some models ship 1.5, which punishes the repeated JSON keys
-            "options": {"temperature": 0, "top_k": 1, "presence_penalty": 0, "num_ctx": self.cfg.num_ctx},
+            "options": self._options(temperature=0, top_k=1, presence_penalty=0),
             "format": schema,
             "messages": messages,
         }
@@ -90,7 +98,7 @@ class OllamaClient:
                 "stream": False,
                 "keep_alive": self.cfg.keep_alive,
                 "think": self.cfg.think,
-                "options": {"num_predict": 1, "num_ctx": self.cfg.num_ctx},
+                "options": self._options(num_predict=1),
                 "messages": messages,
             },
             timeout=180.0,  # loading a 4B model from disk can take a while the first time
