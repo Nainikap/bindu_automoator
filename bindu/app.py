@@ -16,20 +16,28 @@ import queue
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 from bindu.abilities.backend import Backend, DryRunBackend
+from bindu.abilities.installed import InstalledApps, app_target, learnable, start_menu_apps
 from bindu.abilities.registry import Context, load_all
 from bindu.brain.llm_client import LLMError, OllamaClient
 from bindu.brain.planner import Planner, ValidPlan
 from bindu.brain.router import Router
-from bindu.config import LOG_DIR, Config, load_apps, load_commands, load_sites
+from bindu.config import (
+    LEARNED_APPS, LOG_DIR, Config, load_apps, load_commands, load_learned, load_sites, save_learned,
+)
 from bindu.events import EventType, State, notify
 from bindu.executor import Confirmer, Executor
 from bindu.log import CommandLog
 from bindu.ui import sounds
 
 log = logging.getLogger(__name__)
+
+# The end of "Jarvis" and the wake beep reach the microphone after the wake-up
+# (up to ~720 ms in real logs) and must not count as the command.
+LEAD_IN_MS = 800
 
 
 @dataclass
@@ -54,11 +62,14 @@ class Brain:
     """Text in, action out. Used by the voice app and by the console."""
 
     def __init__(self, config: Config, backend: Backend, confirmer: Confirmer | None = None,
-                 command_log: CommandLog | None = None):
+                 command_log: CommandLog | None = None, installed: InstalledApps | None = None,
+                 learned_path: Path | None = None):
         load_all()
         self.config = config
+        self.learned_path = learned_path  # None (dry run): remember until exit only
+        self.learned = load_learned(learned_path) if learned_path else {}
         sites, search = load_sites()
-        self.ctx = Context(backend, load_apps(), sites, search)
+        self.ctx = Context(backend, {**self.learned, **load_apps()}, sites, search, installed=installed)
         self.router = Router(load_commands(), self.ctx, config.llm.max_steps)
         self.llm = OllamaClient(config.llm)
         self.planner = Planner(self.llm, self.ctx, config.llm.max_steps)
@@ -99,6 +110,8 @@ class Brain:
                     rec.timing_ms["llm"] = _ms(t0)
                     return self._finish(rec, sound="error")
             rec.timing_ms["llm"] = _ms(t0)
+            if getattr(self.planner.client, "cache_missed", False):  # e.g. Ollama reloaded the model
+                self._warm_up_later()
             if outcome.status != "ok":
                 rec.status = outcome.status
                 rec.plan = outcome.plan.as_dict() if outcome.plan else None
@@ -115,10 +128,41 @@ class Brain:
         rec.confirmed = result.confirmed
         rec.results = [r.as_dict() for r in result.results]
         rec.timing_ms["exec"] = result.ms
-        rec.status = result.status
+        rec.status, rec.error = result.status, result.error
+        if result.confirmed:
+            for r in result.results:
+                step = plan.steps[r.step]
+                if r.ok and step.ability == "open_installed_app":
+                    self._learn(step.args.name)
         if result.status == "failed":
             rec.error = next((r.error for r in result.results if not r.ok), None)
         return self._finish(rec, sound={"failed": "error", "cancelled": "cancel"}.get(result.status))
+
+    def _learn(self, name: str) -> None:
+        """You approved this app: list it, so next time it opens without a question."""
+        if not learnable(name):
+            return
+        entry = {"target": app_target(self.ctx.installed.app_id(name)), "window": name}
+        self.learned[name.lower()] = entry
+        self.ctx.apps[name.lower()] = entry
+        self.router.refresh()
+        self.planner.refresh()
+        self._warm_up_later()  # the LLM's instructions name the listed apps
+        log.info("remembered %s: it opens without asking from now on", name)
+        if self.learned_path is not None:
+            try:
+                save_learned(self.learned_path, self.learned)
+            except OSError:
+                log.exception("could not save %s", self.learned_path)
+
+    def _warm_up_later(self) -> None:
+        def run() -> None:
+            try:
+                self.planner.warm_up()
+            except LLMError as e:
+                log.warning("could not prepare the LLM: %s", e)
+
+        threading.Thread(target=run, name="llm-warm-up", daemon=True).start()
 
     def _finish(self, rec: CommandRecord, sound: str | None = None) -> CommandRecord:
         if sound:
@@ -153,14 +197,16 @@ class VoiceApp:
         backend: Backend = DryRunBackend() if dry_run else _windows_backend()
         self.command_log = CommandLog(LOG_DIR, config.privacy.log_days)
         self.brain = Brain(config, backend, KeyConfirmer(self.hub, self.tray, config.executor.confirm_timeout_s),
-                           self.command_log)
+                           self.command_log, InstalledApps(start_menu_apps),
+                           None if dry_run else LEARNED_APPS)
 
         self.mic = Mic(config.audio.device)
         self.wake = WakeWord(config.wake_word.model, config.wake_word.threshold)
         self.recorder = Recorder(config.audio.silence_ms, config.audio.max_record_s,
-                                 webrtc_vad(config.audio.vad_aggressiveness))
-        vocab = ["Jarvis", *self.brain.ctx.apps, *self.brain.ctx.sites, "volume", "scroll", "next page"]
-        self.stt = Transcriber(config.stt.model, config.stt.language, vocab, download_root=_whisper_dir())
+                                 webrtc_vad(config.audio.vad_aggressiveness),
+                                 no_speech_s=config.audio.start_timeout_s, lead_in_ms=LEAD_IN_MS)
+        self.vocab = ["Jarvis", *self.brain.ctx.apps, *self.brain.ctx.sites, "volume", "scroll", "next page"]
+        self.stt = Transcriber(config.stt.model, config.stt.language, self.vocab, download_root=_whisper_dir())
 
         self.utterances: "queue.Queue[tuple[Any, int]]" = queue.Queue()
         self.paused = False
@@ -290,6 +336,11 @@ class VoiceApp:
             step("LLM warm-up", self.brain.planner.warm_up, " (fast commands still work)")
         return problems
 
+    def _load_installed(self) -> None:
+        """List the installed apps early, and teach their names to speech-to-text."""
+        names = self.brain.ctx.installed.vocabulary()
+        self.stt.set_vocabulary(list(dict.fromkeys([*names, *self.vocab])))
+
     def _retry_llm(self) -> None:
         """Ollama may start after Bindu: keep checking until it answers."""
         while self.running.is_set():
@@ -307,6 +358,7 @@ class VoiceApp:
     def start_workers(self) -> None:
         self.running.set()
         self.command_log.cleanup()
+        threading.Thread(target=self._load_installed, name="installed-apps", daemon=True).start()
         problems = self.startup_check()
         for p in problems:
             log.warning("start-up check: %s", p)

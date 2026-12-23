@@ -46,3 +46,23 @@ def test_check_model_pulled():
     client(lambda r: httpx.Response(200, json=tags)).check()
     with pytest.raises(LLMError, match="not pulled"):
         client(lambda r: httpx.Response(200, json={"models": []})).check()
+
+
+def test_warm_up_ends_where_the_users_words_begin():
+    seen = {}
+
+    def handler(request):
+        seen.update(json.loads(request.content), path=request.url.path)
+        return httpx.Response(200, json={})
+
+    client(handler).warm_up("RULES")
+    assert seen["path"] == "/api/generate" and seen["raw"] is True
+    assert seen["prompt"] == "<|im_start|>system\nRULES<|im_end|>\n<|im_start|>user\n"
+
+
+@pytest.mark.parametrize("cached, missed", [(570, False), (79, True), (None, False)])
+def test_notices_a_lost_cache(cached, missed):
+    body = {"message": {"content": "{}"}, "prompt_eval_count": 582, "prompt_eval_cached_count": cached}
+    c = client(lambda r: httpx.Response(200, json=body))
+    c.chat([], {})
+    assert c.cache_missed is missed

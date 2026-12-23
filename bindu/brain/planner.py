@@ -13,13 +13,14 @@ answer is still invalid the command is rejected.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from bindu.abilities import registry
 from bindu.abilities.registry import ArgsError, Context, Risk
+from bindu.names import spoken_forms, words
 
 
 class Step(BaseModel):
@@ -66,9 +67,10 @@ class ValidPlan:
 
 
 class PlanError(Exception):
-    def __init__(self, problems: list[str]):
+    def __init__(self, problems: list[str], retry: bool = True):
         super().__init__("; ".join(problems))
         self.problems = problems
+        self.retry = retry
 
 
 def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
@@ -91,8 +93,12 @@ def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
     if not plan.steps and not plan.reason.strip():
         problems.append("an empty plan needs a reason")
 
+    retry = True
     steps: list[ValidStep] = []
     for i, step in enumerate(plan.steps):
+        listed = str(step.args.get("name", "")).lower()
+        if step.ability == "open_installed_app" and listed in ctx.apps:
+            step = Step(ability="open_app", args={"name": listed})
         ability = registry.get(step.ability)
         if ability is None:
             problems.append(f"step {i}: unknown ability '{step.ability}'")
@@ -104,12 +110,34 @@ def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
             args = ability.parse_args(step.args, ctx)
         except ArgsError as e:
             problems.extend(f"step {i}: {p}" for p in e.problems)
+            retry = retry and e.retry
             continue
         steps.append(ValidStep(i, ability.name, args, ability.risk_for(args)))
 
     if problems:
-        raise PlanError(problems)
+        raise PlanError(problems, retry)
     return ValidPlan(steps, plan.reason.strip())
+
+
+def ask_first(plan: ValidPlan) -> ValidPlan:
+    """The same plan, but it waits for confirmation."""
+    return replace(plan, steps=[replace(s, risk="confirm") for s in plan.steps])
+
+
+def _ask_about_guesses(plan: ValidPlan, text: str, ctx: Context) -> ValidPlan:
+    """Confirm any step whose app or site was not actually said (misheard, or the LLM's guess)."""
+    said = "".join(words(text))
+
+    def heard(name: str) -> bool:
+        names = (name, str(ctx.apps.get(name, {}).get("window") or name))
+        return any(form in said for n in names for form in spoken_forms(n))
+
+    steps = []
+    for s in plan.steps:
+        name = {"open_app": "name", "open_url": "site", "window": "app"}.get(s.ability)
+        value = getattr(s.args, name) if name else None
+        steps.append(replace(s, risk="confirm") if value and not heard(value) else s)
+    return replace(plan, steps=steps)
 
 
 def _expand_compact(raw: dict[str, Any]) -> dict[str, Any]:
@@ -146,13 +174,17 @@ class Planner:
     """Asks the LLM for a plan, validates it, retries once with the errors."""
 
     def __init__(self, client: ChatClient, ctx: Context, max_steps: int = 8):
-        from bindu.brain import prompts
-
         self.client = client
         self.ctx = ctx
         self.max_steps = max_steps
-        self.system_prompt = prompts.system_prompt(ctx, max_steps)
-        self.schema = prompts.plan_schema(ctx, max_steps)
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Rebuild the prompt after the app list changed."""
+        from bindu.brain import prompts
+
+        self.system_prompt = prompts.system_prompt(self.ctx, self.max_steps)
+        self.schema = prompts.plan_schema(self.ctx, self.max_steps)
 
     def warm_up(self) -> None:
         """Load the model and cache the system prompt (see OllamaClient.warm_up)."""
@@ -170,6 +202,8 @@ class Planner:
                 plan = validate(answer, self.ctx, self.max_steps)
             except PlanError as e:
                 problems = e.problems
+                if not e.retry:
+                    return PlanOutcome(None, "rejected", problems, attempt)
                 messages += [
                     {"role": "assistant", "content": answer},
                     {
@@ -181,5 +215,5 @@ class Planner:
                 continue
             if not plan.steps:
                 return PlanOutcome(plan, "not_understood", [plan.reason], attempt)
-            return PlanOutcome(plan, "ok", [], attempt)
+            return PlanOutcome(_ask_about_guesses(plan, text, self.ctx), "ok", [], attempt)
         return PlanOutcome(None, "rejected", problems, 2)

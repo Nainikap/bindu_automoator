@@ -7,6 +7,7 @@ The tray menu can answer too. No answer within the timeout means cancel.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from bindu.brain.planner import ValidPlan
@@ -17,9 +18,13 @@ if TYPE_CHECKING:
     from bindu.ui.hotkeys import KeyboardHub
     from bindu.ui.tray import Tray
 
+log = logging.getLogger(__name__)
+
 
 def describe(plan: ValidPlan) -> str:
-    risky = ", ".join(s.describe() for s in plan.risky)
+    risky = ", ".join(
+        f"open {s.args.name}?" if s.ability in ("open_installed_app", "open_app") else s.describe()
+        for s in plan.risky)
     return f"{risky}  ({len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''} in all)"
 
 
@@ -33,6 +38,7 @@ class KeyConfirmer:
         text = describe(plan)
         notify(EventType.CONFIRM_REQUEST, plan=plan.as_dict())
         sounds.play("confirm")
+        log.info("confirm %s: press Enter to go, Esc to cancel (%d s)", text, int(self.timeout_s))
         if self.tray is not None:
             self.tray.set_confirm_pending(True)
             self.tray.notify(f"{text}\nEnter = go, Esc = cancel ({int(self.timeout_s)} s)", "Bindu: confirm?")

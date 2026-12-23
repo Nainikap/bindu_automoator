@@ -7,12 +7,15 @@ commands and `temperature: 0` makes plans repeatable.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 import httpx
 
 from bindu.config import LlmConfig
+
+log = logging.getLogger(__name__)
 
 
 class LLMError(Exception):
@@ -30,6 +33,7 @@ class OllamaClient:
             timeout=httpx.Timeout(cfg.timeout_s, connect=3.0),
             transport=transport,
         )
+        self.cache_missed = False  # the last chat had to re-read the whole prompt
 
     def _post(self, path: str, payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         try:
@@ -64,6 +68,10 @@ class OllamaClient:
             "messages": messages,
         }
         data = self._post("/api/chat", payload, timeout)
+        read, cached = data.get("prompt_eval_count"), data.get("prompt_eval_cached_count")
+        self.cache_missed = bool(read) and cached is not None and cached < read / 2
+        log.debug("llm: %s prompt tokens (%s cached), %s written, %.1f s", read, cached,
+                  data.get("eval_count"), data.get("total_duration", 0) / 1e9)
         content = data.get("message", {}).get("content", "")
         return _THINK.sub("", content).strip()
 
@@ -85,9 +93,26 @@ class OllamaClient:
     def warm_up(self, system_prompt: str | None = None) -> None:
         """Load the model, and read the system prompt once so Ollama caches it.
 
-        Reading the ~800-token prompt costs 10+ s on a laptop CPU the first
-        time; after that Ollama reuses it and only the user's words are new.
+        Reading the prompt costs ~15 s on a laptop CPU. Qwen 3.5 can only resume
+        from a snapshot, and Ollama takes those near the end of a request. So the
+        first request ends exactly where the user's words will begin (Qwen's
+        ChatML format): every later command resumes there and reads only its own
+        words. Other models get a normal chat request.
         """
+        if system_prompt and self.cfg.model.startswith("qwen"):
+            self._post(
+                "/api/generate",
+                {
+                    "model": self.cfg.model,
+                    "stream": False,
+                    "keep_alive": self.cfg.keep_alive,
+                    "raw": True,
+                    "prompt": f"<|im_start|>system\n{system_prompt}<|im_end|>\n<|im_start|>user\n",
+                    "options": self._options(num_predict=1),
+                },
+                timeout=180.0,
+            )
+            return
         messages = [{"role": "user", "content": "hi"}]
         if system_prompt:
             messages.insert(0, {"role": "system", "content": system_prompt})

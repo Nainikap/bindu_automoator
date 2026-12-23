@@ -115,7 +115,7 @@ def test_schema_and_prompt_cover_all_abilities(ctx):
     schema = prompts.plan_schema(ctx)
     names = [v["required"][0] for v in schema["properties"]["steps"]["items"]["anyOf"]]
     prompt = prompts.system_prompt(ctx)
-    assert len(names) == 11
+    assert len(names) == 12
     for name in names:
         assert f"- {name}(" in prompt
     assert "notepad" in json.dumps(schema)

@@ -1,4 +1,5 @@
-# Apps that open_app may launch. Anything not listed here is rejected.
+# Apps that open at once, without a question. Any other installed app is found
+# in the Start menu and opens after you press Enter.
 # key: the friendly name the LLM uses
 # target: what is passed to os.startfile (an exe on PATH, a full path, or a shell: URI)
 # window: part of the window title, used to bring it to the front

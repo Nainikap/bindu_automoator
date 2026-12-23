@@ -3,12 +3,13 @@
 wake_word:
   engine: openwakeword        # or porcupine
   model: hey_jarvis           # custom "bindu" model comes in version 2
-  threshold: 0.5              # raise to 0.6-0.7 if it wakes up randomly
+  threshold: 0.4              # raise to 0.6-0.7 if it wakes up randomly
 
 audio:
   device: default             # or the device name / index from `python -m sounddevice`
+  start_timeout_s: 5          # time to start speaking after "hey jarvis"
   silence_ms: 700             # stop recording after this much silence
-  max_record_s: 8             # hard limit per command
+  max_record_s: 10            # hard limit per command, including the wait to start
   vad_aggressiveness: 2       # 0-3; higher ignores more background noise
 
 stt:

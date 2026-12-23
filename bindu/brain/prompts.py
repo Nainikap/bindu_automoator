@@ -33,6 +33,10 @@ EXAMPLES: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "open youtube and search for cat videos",
+        {"steps": [{"ability": "web_search", "args": {"query": "cat videos", "engine": "youtube"}}]},
+    ),
+    (
         "book me a flight to delhi",
         {"steps": [], "reason": "Booking flights is not one of my abilities."},
     ),
@@ -74,15 +78,16 @@ def signature(ability: registry.Ability, ctx: Context) -> str:
     return f"{ability.name}({', '.join(parts)})"
 
 
-# Short hints only where the signature alone is ambiguous. Every token here is
-# re-read on every command (qwen3.5 cannot reuse Ollama's prompt cache), so
-# the prompt is kept as small as it can be without hurting accuracy.
+# Hints where the signature alone is ambiguous. The prompt is read once at
+# start-up and cached (see OllamaClient.warm_up); keep it short all the same.
 HINTS = {
+    "open_installed_app": "any app or program not listed in open_app, e.g. \"spotify\"",
     "open_url": "open a listed website; prefer this over opening a browser",
     "web_search": "search the web or YouTube",
     "press_keys": "shortcut in the active window, e.g. [\"ctrl\",\"s\"] = save, [\"pagedown\"] = next page",
     "set_volume": "level = exact; change = up/down (a bit 10, a lot 30)",
-    "window": "acts on the active window; switch = previous window",
+    "window": "acts on the active window unless app is given; switch = previous window",
+    "media": "next = skip this song; previous = go back a song",
     "wait": "only if the user asks to wait",
 }
 

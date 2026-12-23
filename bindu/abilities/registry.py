@@ -15,11 +15,14 @@ from __future__ import annotations
 import copy
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import BaseModel, ValidationError
 
 from bindu.abilities.backend import Backend
+
+if TYPE_CHECKING:
+    from bindu.abilities.installed import InstalledApps
 
 Risk = Literal["safe", "confirm", "blocked"]
 
@@ -29,11 +32,15 @@ class AbilityError(Exception):
 
 
 class ArgsError(Exception):
-    """Arguments failed validation. `problems` is a list of short messages."""
+    """Arguments failed validation. `problems` is a list of short messages.
 
-    def __init__(self, problems: list[str]):
+    `retry` is False when asking the LLM again cannot help.
+    """
+
+    def __init__(self, problems: list[str], retry: bool = True):
         super().__init__("; ".join(problems))
         self.problems = problems
+        self.retry = retry
 
 
 @dataclass
@@ -45,6 +52,7 @@ class Context:
     sites: dict[str, str] = field(default_factory=dict)
     search: dict[str, str] = field(default_factory=dict)
     cancel: threading.Event = field(default_factory=threading.Event)
+    installed: InstalledApps | None = None
 
     def choices(self, source: str) -> list[str]:
         if source == "apps":
@@ -67,6 +75,7 @@ class Ability:
     func: AbilityFn
     risk: Risk | Callable[[Any], Risk] = "safe"
     choices: dict[str, str] = field(default_factory=dict)  # field -> Context.choices source
+    resolve: Callable[[Context, Any], Any] | None = None  # turns spoken values into real ones
 
     def risk_for(self, args: BaseModel) -> Risk:
         return self.risk(args) if callable(self.risk) else self.risk
@@ -83,7 +92,11 @@ class Ability:
             prop.pop("title", None)
         if ctx is not None:
             for name, source in self.choices.items():
-                schema["properties"][name]["enum"] = ctx.choices(source)
+                prop = schema["properties"][name]
+                if prop.pop("anyOf", None):  # Optional[str]: leaving it out means null
+                    prop.pop("default", None)
+                    prop["type"] = "string"
+                prop["enum"] = ctx.choices(source)
         return schema
 
     def parse_args(self, raw: Any, ctx: Context) -> BaseModel:
@@ -101,7 +114,7 @@ class Ability:
                 problems.append(f"{self.name}.{name}: '{value}' is not one of {allowed}")
         if problems:
             raise ArgsError(problems)
-        return args
+        return self.resolve(ctx, args) if self.resolve else args
 
 
 REGISTRY: dict[str, Ability] = {}
@@ -113,13 +126,14 @@ def ability(
     params: type[BaseModel],
     risk: Risk | Callable[[Any], Risk] = "safe",
     choices: dict[str, str] | None = None,
+    resolve: Callable[[Context, Any], Any] | None = None,
 ) -> Callable[[AbilityFn], AbilityFn]:
     """Register a function as an ability."""
 
     def register(fn: AbilityFn) -> AbilityFn:
         if name in REGISTRY:
             raise ValueError(f"ability '{name}' registered twice")
-        REGISTRY[name] = Ability(name, description, params, fn, risk, choices or {})
+        REGISTRY[name] = Ability(name, description, params, fn, risk, choices or {}, resolve)
         return fn
 
     return register
@@ -143,7 +157,7 @@ def load_all() -> dict[str, Ability]:
     """Import every ability module once so their decorators run."""
     global _loaded
     if not _loaded:
-        from bindu.abilities import apps, keys, media, system, web, window  # noqa: F401
+        from bindu.abilities import apps, installed, keys, media, system, web, window  # noqa: F401
 
         _loaded = True
     return REGISTRY

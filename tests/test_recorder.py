@@ -55,3 +55,18 @@ def test_webrtc_vad_runs():
     from bindu.audio.recorder import webrtc_vad
 
     assert webrtc_vad(3)(QUIET) is False
+
+
+def test_wake_word_tail_does_not_end_the_recording():
+    r = rec(no_speech_s=5.0, lead_in_ms=800)
+    tail = [SPEECH] * 9  # "...vis" and the beep, 720 ms
+    assert not feed(r, tail + [QUIET] * 30)  # 2.4 s to think
+    assert not feed(r, [SPEECH] * 10 + [QUIET] * 8)
+    assert r.feed(QUIET) and r.stop_reason == "silence"
+
+
+def test_only_a_wake_word_tail_gives_up_but_keeps_the_audio():
+    r = rec(no_speech_s=1.6, lead_in_ms=800)
+    assert feed(r, [SPEECH] * 5 + [QUIET] * 30)
+    assert r.stop_reason == "no_speech" and r.elapsed_ms == 1600
+    assert r.has_speech  # may be a quick "mute": still transcribed

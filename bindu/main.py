@@ -21,7 +21,7 @@ import sys
 import time
 
 from bindu import __version__
-from bindu.config import LOG_DIR, load_config
+from bindu.config import LEARNED_APPS, LOG_DIR, load_config
 
 log = logging.getLogger("bindu")
 
@@ -83,6 +83,7 @@ def run_app(config, dry_run: bool, tray: bool) -> int:
 
 def console(config, dry_run: bool) -> int:
     from bindu.abilities.backend import DryRunBackend
+    from bindu.abilities.installed import InstalledApps, start_menu_apps
     from bindu.app import Brain
     from bindu.brain.planner import PlanError, validate
     from bindu.log import CommandLog
@@ -94,7 +95,8 @@ def console(config, dry_run: bool) -> int:
         from bindu.abilities.backend import WindowsBackend
 
         backend = WindowsBackend()
-    brain = Brain(config, backend, ConsoleConfirmer(), CommandLog(LOG_DIR, config.privacy.log_days))
+    brain = Brain(config, backend, ConsoleConfirmer(), CommandLog(LOG_DIR, config.privacy.log_days),
+                  InstalledApps(start_menu_apps), None if dry_run else LEARNED_APPS)
     print(f"Bindu {__version__} console{' (dry run)' if dry_run else ''}. Type a command, a JSON plan, or 'quit'.")
     if not dry_run:
         print("Keys and typing go to whichever window has focus. Ctrl+C or 'quit' to leave.")

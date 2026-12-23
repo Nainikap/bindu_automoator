@@ -2,7 +2,10 @@
 
 webrtcvad decides which 20 ms pieces contain speech. Recording stops after
 `silence_ms` of silence following speech, at `max_record_s`, or when nobody
-starts speaking within `no_speech_s`. In push-to-talk mode only the key
+starts speaking within `no_speech_s`. Sound that ends within `lead_in_ms` (the
+tail of the wake word, the beep) does not start the silence countdown, so there
+is time to begin the command; it is kept in the recording in case it was a very
+quick command. In push-to-talk mode only the key
 release (or the hard limit) stops it.
 """
 
@@ -39,11 +42,13 @@ class Recorder:
         is_speech: Callable[[np.ndarray], bool] | None = None,
         no_speech_s: float = 4.0,
         min_speech_ms: int = 160,
+        lead_in_ms: int = 0,
     ):
         self.silence_ms = silence_ms
         self.max_ms = int(max_record_s * 1000)
         self.no_speech_ms = int(no_speech_s * 1000)
         self.min_speech_ms = min_speech_ms
+        self.lead_in_ms = lead_in_ms
         self.is_speech = is_speech or webrtc_vad()
         self.reset()
 
@@ -73,9 +78,11 @@ class Recorder:
         if self.elapsed_ms >= self.max_ms:
             self._finish("max_length")
         elif not self.hold:
-            if self.speech_ms >= self.min_speech_ms and self.quiet_ms >= self.silence_ms:
+            speech_end_ms = self.elapsed_ms - self.quiet_ms
+            started = self.speech_ms >= self.min_speech_ms and speech_end_ms > self.lead_in_ms
+            if started and self.quiet_ms >= self.silence_ms:
                 self._finish("silence")
-            elif self.speech_ms < self.min_speech_ms and self.elapsed_ms >= self.no_speech_ms:
+            elif not started and self.elapsed_ms >= self.no_speech_ms:
                 self._finish("no_speech")
         return self.done
 

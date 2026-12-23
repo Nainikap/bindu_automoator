@@ -45,12 +45,12 @@ def test_llm_path(make, tmp_path):
     plan = {"steps": [{"ability": "open_app", "args": {"name": "notepad"}},
                       {"ability": "type_text", "args": {"text": "hello"}}], "reason": ""}
     brain, backend = make(plan)
-    rec = brain.handle("open notepad and type hello")
+    rec = brain.handle("open notepad and compose a poem")
     assert rec.route == "llm" and rec.status == "done"
     assert ("type_text", ("hello",)) in backend.calls
     assert "llm" in rec.timing_ms and "exec" in rec.timing_ms
     logged = [json.loads(l) for f in tmp_path.glob("*.jsonl") for l in f.read_text().splitlines()]
-    assert logged[-1]["status"] == "done" and logged[-1]["heard"] == "open notepad and type hello"
+    assert logged[-1]["status"] == "done" and logged[-1]["heard"] == "open notepad and compose a poem"
 
 
 def test_not_understood(make):
@@ -61,7 +61,7 @@ def test_not_understood(make):
 
 def test_llm_down_fails_cleanly(make):
     brain, _ = make(error=LLMError("cannot reach Ollama"))
-    rec = brain.handle("open notepad and type hi")
+    rec = brain.handle("open notepad and compose a poem")
     assert rec.status == "failed" and "Ollama" in rec.error
 
 

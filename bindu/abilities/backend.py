@@ -10,17 +10,19 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import os
+import re
 import subprocess
 import threading
 import time
 import webbrowser
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 class Backend(Protocol):
     def start_app(self, target: str) -> None: ...
     def find_window(self, title_part: str) -> int | None: ...
+    def find_app_window(self, app_title: str, target: str = "") -> int | None: ...
     def focus_window(self, hwnd: int) -> bool: ...
     def open_url(self, url: str) -> None: ...
     def hotkey(self, keys: list[str]) -> None: ...
@@ -29,7 +31,7 @@ class Backend(Protocol):
     def media_key(self, action: str) -> None: ...
     def get_volume(self) -> int: ...
     def set_volume(self, level: int) -> None: ...
-    def window_action(self, action: str) -> None: ...
+    def window_action(self, action: str, hwnd: int | None = None) -> None: ...
     def system_action(self, action: str) -> None: ...
     def sleep(self, seconds: float, cancel: threading.Event | None = None) -> None: ...
 
@@ -54,6 +56,10 @@ class DryRunBackend:
     def find_window(self, title_part: str) -> int | None:
         self._record("find_window", title_part)
         return self.windows.get(title_part, 1)
+
+    def find_app_window(self, app_title: str, target: str = "") -> int | None:
+        self._record("find_app_window", app_title)
+        return self.windows.get(app_title, 1)
 
     def focus_window(self, hwnd: int) -> bool:
         self._record("focus_window", hwnd)
@@ -81,8 +87,8 @@ class DryRunBackend:
         self._record("set_volume", level)
         self.volume = level
 
-    def window_action(self, action: str) -> None:
-        self._record("window_action", action)
+    def window_action(self, action: str, hwnd: int | None = None) -> None:
+        self._record("window_action", action, *([hwnd] if hwnd else []))
 
     def system_action(self, action: str) -> None:
         self._record("system_action", action)
@@ -107,6 +113,46 @@ _WM_CLOSE = 0x0010
 _WHEEL_DELTA = 120
 
 
+def is_app_title(title: str, app_title: str) -> bool:
+    """True for "Notepad" and "list.txt - Notepad", not for "Notepad tips - Google Chrome"."""
+    return re.search(rf"(?:^|[-\u2013\u2014] ){re.escape(app_title)}$", title.strip(), re.IGNORECASE) is not None
+
+
+def owns_window(app_title: str, target: str, exe: str, app_id: str | None) -> bool:
+    """Whether the program behind a window is the app that `target` starts.
+
+    Titles are not enough: Spotify's is "Spotify Premium", or the current song.
+    `exe` is the program's path, `app_id` its Store app id (None for desktop apps).
+    """
+    target = target.removeprefix("shell:AppsFolder\\").lower()
+    if app_id:
+        return app_id.lower() == target
+    program = exe.lower().rsplit("\\", 1)[-1]
+    if program in ("", "explorer.exe", "applicationframehost.exe"):  # also own the desktop / other apps' windows
+        return False
+    return program == target.rsplit("\\", 1)[-1] or program == app_title.lower().replace(" ", "") + ".exe"
+
+
+def _program_of(user32: Any, hwnd: int) -> tuple[str, str | None]:
+    """(path of the program, Store app id or None) for a window; ("", None) if Windows won't say."""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return "", None
+    try:
+        process = wintypes.HANDLE(handle)
+        path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+        app_id, length = ctypes.create_unicode_buffer(256), ctypes.c_uint32(256)
+        packaged = kernel32.GetApplicationUserModelId(process, ctypes.byref(length), app_id) == 0
+        return path.value, app_id.value if packaged else None
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
 def _user32_with_types():
     """user32 with argtypes set, so 64-bit window handles are passed intact."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -115,6 +161,7 @@ def _user32_with_types():
     user32.IsIconic.argtypes = [HWND]
     user32.GetWindowTextLengthW.argtypes = [HWND]
     user32.GetWindowTextW.argtypes = [HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowThreadProcessId.argtypes = [HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.ShowWindow.argtypes = [HWND, ctypes.c_int]
     user32.SetForegroundWindow.argtypes = [HWND]
     user32.PostMessageW.argtypes = [HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
@@ -139,8 +186,20 @@ class WindowsBackend:
         os.startfile(target)  # noqa: S606 - target comes from apps.yaml only
 
     def find_window(self, title_part: str) -> int | None:
-        found: list[int] = []
         needle = title_part.lower()
+        return self._find(lambda _hwnd, title: needle in title.lower())
+
+    def find_app_window(self, app_title: str, target: str = "") -> int | None:
+        """Stricter than find_window: closing the wrong window would lose work.
+
+        Goes by the program that owns the window, then by an exact app title.
+        """
+        return (self._find(lambda hwnd, _title: owns_window(app_title, target, *_program_of(self._user32, hwnd)))
+                or self._find(lambda _hwnd, title: is_app_title(title, app_title)))
+
+    def _find(self, matches: Callable[[int, str], bool]) -> int | None:
+        """The topmost visible window with a title that matches."""
+        found: list[int] = []
         user32 = self._user32
 
         @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -152,7 +211,7 @@ class WindowsBackend:
                 return True
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
-            if needle in buf.value.lower():
+            if matches(hwnd, buf.value):
                 found.append(hwnd)
                 return False
             return True
@@ -222,14 +281,14 @@ class WindowsBackend:
         endpoint.SetMasterVolumeLevelScalar(max(0, min(100, level)) / 100, None)
 
     # windows
-    def window_action(self, action: str) -> None:
+    def window_action(self, action: str, hwnd: int | None = None) -> None:
         user32 = self._user32
         if action == "switch":
             self._gui.hotkey("alt", "tab")
         elif action == "show_desktop":
             self._gui.hotkey("win", "d")
         else:
-            hwnd = user32.GetForegroundWindow()
+            hwnd = hwnd or user32.GetForegroundWindow()
             if not hwnd:
                 raise RuntimeError("no active window")
             if action == "minimize":

@@ -29,10 +29,13 @@ class Transcriber:
         self.language = language
         self.cpu_threads = cpu_threads
         self.download_root = download_root
-        words = ", ".join(vocabulary or [])
-        self.prompt = f"Voice commands for a Windows laptop: {words}." if words else None
+        self.set_vocabulary(vocabulary or [])
         self._model = None
         self.last_ms = 0
+
+    def set_vocabulary(self, vocabulary: list[str]) -> None:
+        words = ", ".join(vocabulary)
+        self.prompt = f"Voice commands for a Windows laptop: {words}." if words else None
 
     def load(self) -> None:
         if self._model is None:

@@ -17,7 +17,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 
 - **Fast path:** fixed phrases such as "next page" or "volume up" skip the LLM and run instantly.
 - **LLM path:** anything else goes to a local model through Ollama (`127.0.0.1:11434`), which returns a JSON plan of at most 8 steps.
-- **Safety:** the LLM only proposes. Every step must be an allowed ability with valid arguments; apps and sites come from allow-lists; shutdown, restart, sleep and closing windows wait for Enter. "Jarvis stop" or **Ctrl+Alt+J** cancels at any time.
+- **Safety:** the LLM only proposes. Every step must be an allowed ability with valid arguments; sites come from an allow-list; apps outside `apps.yaml` are looked up in the Start menu; the first opening of those, misheard names, shutdown, restart, sleep and "close this window" wait for Enter. "Jarvis stop" or **Ctrl+Alt+J** cancels at any time.
 
 ## Status
 
@@ -103,7 +103,7 @@ docs/             architecture and build plan
 All settings are YAML and can be edited by hand:
 
 - `config/config.yaml`: wake word, audio, speech-to-text, LLM, executor, hotkeys, privacy
-- `config/apps.yaml`: apps `open_app` may launch
+- `config/apps.yaml`: apps that open without a question (other installed apps ask once, then join `%LOCALAPPDATA%\Bindu\learned_apps.yaml`)
 - `config/sites.yaml`: websites `open_url` may open, and search URLs
 - `config/commands.yaml`: fast-path phrases
 

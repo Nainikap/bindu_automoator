@@ -22,3 +22,36 @@
 "new tab":         { ability: press_keys, args: { keys: [ctrl, t] } }
 "close tab":       { ability: press_keys, args: { keys: [ctrl, w] } }
 "lock the laptop": { ability: system, args: { action: lock } }
+
+# Everyday wordings of the same things
+"go to the next page":     { ability: press_keys, args: { keys: [pagedown] } }
+"go to the previous page": { ability: press_keys, args: { keys: [pageup] } }
+"scroll down a little":    { ability: scroll, args: { direction: down, amount: 3 } }
+"scroll up a little":      { ability: scroll, args: { direction: up, amount: 3 } }
+"scroll down a lot":       { ability: scroll, args: { direction: down, amount: 15 } }
+"scroll up a lot":         { ability: scroll, args: { direction: up, amount: 15 } }
+"turn the volume up":      { ability: set_volume, args: { change: 10 } }
+"turn the volume down":    { ability: set_volume, args: { change: -10 } }
+"turn up the volume":      { ability: set_volume, args: { change: 10 } }
+"turn down the volume":    { ability: set_volume, args: { change: -10 } }
+"turn the volume up a bit":   { ability: set_volume, args: { change: 10 } }
+"turn the volume down a bit": { ability: set_volume, args: { change: -10 } }
+"mute the sound":          { ability: media, args: { action: mute } }
+"play music":              { ability: media, args: { action: play_pause } }
+"play the music":          { ability: media, args: { action: play_pause } }
+"pause the music":         { ability: media, args: { action: play_pause } }
+"skip this song":          { ability: media, args: { action: next } }
+"skip the song":           { ability: media, args: { action: next } }
+"play the next song":      { ability: media, args: { action: next } }
+"minimize this window":    { ability: window, args: { action: minimize } }
+"maximize this window":    { ability: window, args: { action: maximize } }
+"close this window":       { ability: window, args: { action: close } }
+"lock my laptop":          { ability: system, args: { action: lock } }
+"open a new tab":          { ability: press_keys, args: { keys: [ctrl, t] } }
+"save it":                 { ability: press_keys, args: { keys: [ctrl, s] } }
+"copy":                    { ability: press_keys, args: { keys: [ctrl, c] } }
+"copy it":                 { ability: press_keys, args: { keys: [ctrl, c] } }
+"paste":                   { ability: press_keys, args: { keys: [ctrl, v] } }
+"paste it":                { ability: press_keys, args: { keys: [ctrl, v] } }
+"select all":              { ability: press_keys, args: { keys: [ctrl, a] } }
+"select everything":       { ability: press_keys, args: { keys: [ctrl, a] } }

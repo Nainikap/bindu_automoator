@@ -7,6 +7,7 @@ personal settings.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -14,10 +15,13 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+log = logging.getLogger(__name__)
+
 PACKAGE_CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 USER_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Bindu"
 USER_CONFIG_DIR = USER_DIR / "config"
 LOG_DIR = USER_DIR / "logs"
+LEARNED_APPS = USER_DIR / "learned_apps.yaml"  # apps you approved once
 
 
 class _Strict(BaseModel):
@@ -33,7 +37,8 @@ class WakeWordConfig(_Strict):
 class AudioConfig(_Strict):
     device: str | int = "default"
     silence_ms: int = Field(700, ge=100, le=5000)
-    max_record_s: int = Field(8, ge=1, le=30)
+    start_timeout_s: float = Field(5, ge=1, le=15)
+    max_record_s: int = Field(10, ge=1, le=30)
     vad_aggressiveness: int = Field(2, ge=0, le=3)
 
 
@@ -97,6 +102,26 @@ def load_config() -> Config:
 def load_apps() -> dict[str, dict[str, str]]:
     """apps.yaml: friendly name -> {target, window}."""
     return {str(k).lower(): v for k, v in load_yaml("apps.yaml").items()}
+
+
+def load_learned(path: Path) -> dict[str, dict[str, str]]:
+    """Apps approved earlier, in the apps.yaml format. A damaged file is ignored."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return {str(k).lower(): {"target": str(v["target"]), "window": str(v["window"])} for k, v in raw.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError) as e:
+        log.warning("ignoring %s: %r", path, e)
+        return {}
+
+
+def save_learned(path: Path, apps: dict[str, dict[str, str]]) -> None:
+    text = "# Apps you approved once; Bindu opens them without asking. Delete an entry to be asked again.\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text + yaml.safe_dump(apps, allow_unicode=True), encoding="utf-8")
+    tmp.replace(path)
 
 
 def load_sites() -> tuple[dict[str, str], dict[str, str]]:

@@ -44,6 +44,7 @@ class ExecResult:
     results: list[StepResult] = field(default_factory=list)
     confirmed: bool | None = None
     ms: int = 0
+    error: str | None = None
 
 
 class Executor:
@@ -77,7 +78,8 @@ class Executor:
             answer = self.confirmer(plan)
             confirmed = answer is True
             if not confirmed or self.ctx.cancel.is_set():
-                return ExecResult("cancelled", confirmed=confirmed)
+                error = "nobody confirmed in time (Enter = go, Esc = cancel)" if answer is None else None
+                return ExecResult("cancelled", confirmed=confirmed, error=error)
 
         notify(EventType.STATE, state=State.ACTING)
         results: list[StepResult] = []
