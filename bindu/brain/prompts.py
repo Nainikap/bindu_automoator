@@ -86,7 +86,7 @@ HINTS = {
     "web_search": "search the web or YouTube",
     "press_keys": "shortcut in the active window, e.g. [\"ctrl\",\"s\"] = save, [\"pagedown\"] = next page",
     "set_volume": "level = exact; change = up/down (a bit 10, a lot 30)",
-    "window": "acts on the active window unless app is given; switch = previous window",
+    "window": "app = the app the user named, any app; leave it out only for \"this window\"; switch = previous window",
     "media": "next = skip this song; previous = go back a song",
     "wait": "only if the user asks to wait",
 }

@@ -23,7 +23,7 @@ from bindu.abilities.backend import Backend, DryRunBackend
 from bindu.abilities.installed import InstalledApps, app_target, learnable, start_menu_apps
 from bindu.abilities.registry import Context, load_all
 from bindu.brain.llm_client import LLMError, OllamaClient
-from bindu.brain.planner import Planner, ValidPlan
+from bindu.brain.planner import Planner, ValidPlan, closes_unlisted
 from bindu.brain.router import Router
 from bindu.config import (
     LEARNED_APPS, LOG_DIR, Config, load_apps, load_commands, load_learned, load_sites, save_learned,
@@ -134,6 +134,8 @@ class Brain:
                 step = plan.steps[r.step]
                 if r.ok and step.ability == "open_installed_app":
                     self._learn(step.args.name)
+                elif r.ok and closes_unlisted(step.ability, step.args, self.ctx):
+                    self._learn(step.args.app)
         if result.status == "failed":
             rec.error = next((r.error for r in result.results if not r.ok), None)
         return self._finish(rec, sound={"failed": "error", "cancelled": "cancel"}.get(result.status))

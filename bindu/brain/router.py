@@ -100,12 +100,12 @@ class Router:
             return Route("fast", t, plan)
         return Route("llm", t)
 
-    def _installed(self, said: str) -> ValidPlan | None:
-        """An app that is not listed under this name: look among the installed ones."""
+    def _installed(self, said: str, step: dict[str, Any], arg: str) -> ValidPlan | None:
+        """`step` for an app that is not listed under this name: look among the installed ones."""
         name = self.ctx.installed.find(said) if self.ctx.installed else None
         if name is None:
             return None
-        plan = validate({"steps": [{"ability": "open_installed_app", "args": {"name": name}}]}, self.ctx)
+        plan = validate({"steps": [{**step, "args": {**step["args"], arg: name}}]}, self.ctx)
         # "zoom" for the listed "Zoom Workplace" is clear; "northpad" for Notepad is a guess
         return plan if score(said, name) >= 1 else ask_first(plan)
 
@@ -135,12 +135,15 @@ class Router:
         if m:
             step = self.open_targets.get(_squash(m.group(1)))
             if step is None:
-                return self._installed(m.group(1))
+                return self._installed(m.group(1), {"ability": "open_installed_app", "args": {}}, "name")
         if step is None:
             m = re.fullmatch(r"(close|minimize|maximize) (?:the |my )?(.+?)(?: app| application| window)?", t)
-            target = self.open_targets.get(_squash(m.group(2))) if m else None
-            if target and target["ability"] == "open_app":
-                step = {"ability": "window", "args": {"action": m.group(1), "app": target["args"]["name"]}}
+            if m and not re.search(r"\b(?:this|that|it|windows?|tabs?|all|everything)\b", m.group(2)):
+                target = self.open_targets.get(_squash(m.group(2)))
+                if target is None:
+                    return self._installed(m.group(2), {"ability": "window", "args": {"action": m.group(1)}}, "app")
+                if target["ability"] == "open_app":
+                    step = {"ability": "window", "args": {"action": m.group(1), "app": target["args"]["name"]}}
         if step is None:
             m = (re.fullmatch(r"search (?:on )?youtube for (.+)", t)
                  or re.fullmatch(r"search (?:for )?(.+?) on youtube", t)

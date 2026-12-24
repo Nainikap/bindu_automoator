@@ -8,8 +8,9 @@ from bindu.abilities.backend import DryRunBackend
 from bindu.abilities.installed import InstalledApps, learnable
 from bindu.app import Brain
 from bindu.config import Config, load_learned
+from bindu.ui.confirm import describe
 
-APPS = {"Spotify": "spot-id", "Windows PowerShell": "ps-id", "Notepad": "np-id"}
+APPS = {"Spotify": "spot-id", "Windows PowerShell": "ps-id", "Notepad": "np-id", "Claude": "claude!App", "Mail": "m"}
 
 
 class FakeLLM:
@@ -86,3 +87,39 @@ def test_damaged_file_is_ignored(tmp_path):
     for text in ("spotify: 3", "[1, 2]", "a: {b"):
         f.write_text(text)
         assert load_learned(f) == {}
+
+
+def test_close_unlisted_app_targets_it_and_never_the_active_window(make):
+    brain, asked = make()
+    brain.ctx.backend.windows = {"Claude": 77}
+    rec = brain.handle("Close, Claude,")
+    assert rec.route == "fast" and rec.status == "done" and rec.confirmed is True
+    assert describe(asked[0]).startswith("close Claude?")
+    assert brain.ctx.backend.calls[-1] == ("window_action", ("close", 77))
+    assert brain.handle("close claude").status == "done" and len(asked) == 1  # remembered
+
+    brain, asked = make()
+    brain.ctx.backend.windows = {"Claude": 0}
+    assert brain.handle("close claude").status == "failed"
+    assert not [c for c in brain.ctx.backend.calls if c[0] == "window_action"]
+
+
+@pytest.mark.parametrize("step", [
+    {"window": {"action": "close"}}, {"window": {"action": "minimize"}}, {"press_keys": {"keys": ["alt", "f4"]}}])
+def test_plan_that_lost_the_app_name_is_refused(make, step):
+    brain, asked = make(answer={"steps": [step]})
+    rec = brain.handle("kindly close photoshop")
+    assert rec.status == "rejected" and asked == [] and brain.ctx.backend.calls == []
+    assert brain.handle("kindly do that to this window").status == "done"
+
+
+def test_llm_may_name_an_unlisted_app(make):
+    brain, asked = make(answer={"steps": [{"window": {"action": "close", "app": "claude"}}]})
+    brain.ctx.backend.windows = {"Claude": 77}
+    assert brain.handle("kindly close claude for me").status == "done" and len(asked) == 1
+    assert brain.ctx.backend.calls[-1] == ("window_action", ("close", 77))
+
+
+def test_close_website_does_not_pick_a_similar_app(make):
+    brain, asked = make(answer={"steps": [{"window": {"action": "close", "app": "gmail"}}]})
+    assert brain.handle("close gmail").status == "rejected" and asked == []

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from bindu.brain.planner import ValidPlan
+from bindu.brain.planner import ValidPlan, ValidStep
 from bindu.events import EventType, notify
 from bindu.ui import sounds
 
@@ -21,10 +21,16 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+def _question(step: ValidStep) -> str:
+    if step.ability in ("open_installed_app", "open_app"):
+        return f"open {step.args.name}?"
+    if step.ability == "window":
+        return f"{step.args.action} {step.args.app or 'the ACTIVE window'}?"
+    return step.describe()
+
+
 def describe(plan: ValidPlan) -> str:
-    risky = ", ".join(
-        f"open {s.args.name}?" if s.ability in ("open_installed_app", "open_app") else s.describe()
-        for s in plan.risky)
+    risky = ", ".join(map(_question, plan.risky))
     return f"{risky}  ({len(plan.steps)} step{'s' if len(plan.steps) != 1 else ''} in all)"
 
 

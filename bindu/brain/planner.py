@@ -13,6 +13,7 @@ answer is still invalid the command is rejected.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -112,11 +113,34 @@ def validate(raw: Any, ctx: Context, max_steps: int = 8) -> ValidPlan:
             problems.extend(f"step {i}: {p}" for p in e.problems)
             retry = retry and e.retry
             continue
-        steps.append(ValidStep(i, ability.name, args, ability.risk_for(args)))
+        risk = ability.risk_for(args)
+        if closes_unlisted(ability.name, args, ctx):
+            risk = "confirm"
+        steps.append(ValidStep(i, ability.name, args, risk))
 
     if problems:
         raise PlanError(problems, retry)
     return ValidPlan(steps, plan.reason.strip())
+
+
+def closes_unlisted(ability: str, args: BaseModel, ctx: Context) -> bool:
+    return ability == "window" and args.action == "close" and args.app is not None and args.app not in ctx.apps
+
+
+_MEANS_ACTIVE_WINDOW = re.compile(r"\b(?:this|that|it|windows?|current|active|screen|tab)\b", re.IGNORECASE)
+
+
+def _lost_app_name(plan: ValidPlan, text: str) -> bool:
+    """The plan acts on the active window, but the user did not say "this window" or the like.
+
+    "close claude" must never become "close whatever is in front".
+    """
+    def on_active_window(s: ValidStep) -> bool:
+        if s.ability == "window":
+            return s.args.app is None and s.args.action in ("close", "minimize", "maximize")
+        return s.ability == "press_keys" and {"alt", "f4"} <= set(s.args.keys)
+
+    return any(map(on_active_window, plan.steps)) and not _MEANS_ACTIVE_WINDOW.search(text)
 
 
 def ask_first(plan: ValidPlan) -> ValidPlan:
@@ -215,5 +239,7 @@ class Planner:
                 continue
             if not plan.steps:
                 return PlanOutcome(plan, "not_understood", [plan.reason], attempt)
+            if _lost_app_name(plan, text):
+                return PlanOutcome(None, "rejected", ["could not tell which app's window was meant"], attempt)
             return PlanOutcome(_ask_about_guesses(plan, text, self.ctx), "ok", [], attempt)
         return PlanOutcome(None, "rejected", problems, 2)

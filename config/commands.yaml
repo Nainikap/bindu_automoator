@@ -55,3 +55,5 @@
 "paste it":                { ability: press_keys, args: { keys: [ctrl, v] } }
 "select all":              { ability: press_keys, args: { keys: [ctrl, a] } }
 "select everything":       { ability: press_keys, args: { keys: [ctrl, a] } }
+"close the window":        { ability: window, args: { action: close } }
+"close window":            { ability: window, args: { action: close } }
