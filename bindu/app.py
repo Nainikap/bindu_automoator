@@ -7,6 +7,7 @@ Threads:
 - speech: turns recordings into text and routes them. "stop" is handled here
   at once, even while a command is running.
 - command: plans (LLM), confirms and executes one command at a time.
+- overlay: draws the floating pill while there is something to show.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from bindu.brain.router import Router
 from bindu.config import (
     LEARNED_APPS, LOG_DIR, Config, load_apps, load_commands, load_learned, load_sites, save_learned,
 )
-from bindu.events import EventType, State, notify
+from bindu.events import EventType, State, notify, subscribe
 from bindu.executor import Confirmer, Executor
 from bindu.log import CommandLog
 from bindu.ui import sounds
@@ -38,6 +39,9 @@ log = logging.getLogger(__name__)
 # The end of "Jarvis" and the wake beep reach the microphone after the wake-up
 # (up to ~720 ms in real logs) and must not count as the command.
 LEAD_IN_MS = 800
+
+# A working microphone delivers a frame every 80 ms, even in silence.
+MIC_LOST_S = 5
 
 
 @dataclass
@@ -104,6 +108,7 @@ class Brain:
             t0 = time.perf_counter()
             with self._planning:
                 try:
+                    self._load_llm()
                     outcome = self.planner.plan(route.text)
                 except LLMError as e:
                     rec.status, rec.error = "failed", str(e)
@@ -157,10 +162,21 @@ class Brain:
             except OSError:
                 log.exception("could not save %s", self.learned_path)
 
+    def _load_llm(self) -> None:
+        """Load the model if Ollama dropped it (or never had it): that takes longer than a normal answer."""
+        if self.planner.client.loaded():
+            return
+        log.info("loading the LLM")
+        notify(EventType.STATE, state=State.THINKING, detail="Waking up the model, up to a minute…")
+        t0 = time.perf_counter()
+        self.planner.warm_up()
+        log.info("LLM loaded in %.1f s", time.perf_counter() - t0)
+
     def _warm_up_later(self) -> None:
         def run() -> None:
             try:
-                self.planner.warm_up()
+                if self.config.llm.preload or self.planner.client.loaded():
+                    self.planner.warm_up()
             except LLMError as e:
                 log.warning("could not prepare the LLM: %s", e)
 
@@ -182,7 +198,7 @@ class VoiceApp:
     """Microphone -> wake word / push-to-talk -> Whisper -> Brain, with a tray icon."""
 
     def __init__(self, config: Config, dry_run: bool = False, with_tray: bool = True):
-        from bindu.audio.mic import Mic
+        from bindu.audio.mic import Mic, level
         from bindu.audio.recorder import Recorder, webrtc_vad
         from bindu.audio.wakeword import WakeWord
         from bindu.stt.whisper import Transcriber
@@ -196,6 +212,11 @@ class VoiceApp:
             from bindu.ui.tray import Tray
 
             self.tray = Tray(self.set_paused, self.quit, self.hub.answer, str(LOG_DIR))
+        self.overlay = None
+        if config.ui.overlay:
+            from bindu.ui.overlay import Overlay
+
+            self.overlay = Overlay(config.ui.overlay_position, config.audio.max_record_s + 2)
         backend: Backend = DryRunBackend() if dry_run else _windows_backend()
         self.command_log = CommandLog(LOG_DIR, config.privacy.log_days)
         self.brain = Brain(config, backend, KeyConfirmer(self.hub, self.tray, config.executor.confirm_timeout_s),
@@ -203,6 +224,7 @@ class VoiceApp:
                            None if dry_run else LEARNED_APPS)
 
         self.mic = Mic(config.audio.device)
+        self._loudness = level
         self.wake = WakeWord(config.wake_word.model, config.wake_word.threshold)
         self.recorder = Recorder(config.audio.silence_ms, config.audio.max_record_s,
                                  webrtc_vad(config.audio.vad_aggressiveness),
@@ -216,6 +238,7 @@ class VoiceApp:
         self._ptt = threading.Event()
         self._ptt_released = threading.Event()
         self._command_thread: threading.Thread | None = None
+        self._mic_lost = False
 
     # --- control ------------------------------------------------------------
     def set_paused(self, paused: bool) -> None:
@@ -248,6 +271,9 @@ class VoiceApp:
         while self.running.is_set():
             frame = self.mic.read(0.5)
             if frame is None:
+                if self.mic.silent_for() > MIC_LOST_S:
+                    self._reopen_mic()
+                    recording = False
                 continue
             if self.paused and not recording:
                 continue
@@ -256,6 +282,7 @@ class VoiceApp:
                     self._ptt.clear()
                     self.recorder.start(hold=True)
                     recording, started = True, time.perf_counter()
+                    notify(EventType.WAKE)
                     sounds.play("wake")
                 elif self.wake.detect(frame):
                     log.info("wake word (score %.2f)", self.wake.last_score)
@@ -264,18 +291,39 @@ class VoiceApp:
                     recording, started = True, time.perf_counter()
                     sounds.play("wake")
                 continue
+            if self.overlay is not None:
+                self.overlay.set_level(self._loudness(frame))
             done = self.recorder.feed(frame)
             if self.recorder.hold and self._ptt_released.is_set():
                 self.recorder.release()
                 done = True
             if done:
                 recording = False
-                if self.recorder.has_speech or self.recorder.hold:
+                speech = self.recorder.has_speech or self.recorder.hold
+                notify(EventType.UTTERANCE, speech=speech)
+                if speech:
                     self.utterances.put((self.recorder.audio(), int((time.perf_counter() - started) * 1000)))
                 else:
                     log.info("woke up but heard nothing")
                     sounds.play("error")
                 self.wake.reset()
+
+    def _reopen_mic(self) -> None:
+        try:
+            self.mic.reopen()
+        except Exception as e:
+            if not self._mic_lost:
+                log.warning("microphone lost, trying again every %d s: %s", MIC_LOST_S, e)
+                self._mic_lost = True
+                if self.tray is not None:
+                    self.tray.set_error("no microphone")
+            return
+        log.info("microphone is back")
+        self.wake.reset()
+        if self._mic_lost:
+            self._mic_lost = False
+            if self.tray is not None:
+                self.tray.set_error(None)
 
     def _speech_loop(self) -> None:
         while self.running.is_set():
@@ -287,6 +335,7 @@ class VoiceApp:
                 text = self.stt.transcribe(audio)
             except Exception:
                 log.exception("speech-to-text failed")
+                notify(EventType.ERROR, text="I couldn't make out the words")
                 sounds.play("error")
                 continue
             log.info("heard: %r (%d ms)", text, self.stt.last_ms)
@@ -299,6 +348,7 @@ class VoiceApp:
                 continue
             if self.brain.busy:
                 log.info("busy, ignored: %r", text)
+                notify(EventType.ERROR, text="Still working on the last command")
                 sounds.play("busy")
                 continue
             self._command_thread = threading.Thread(target=self._run_command, args=(text, timing), daemon=True)
@@ -310,6 +360,7 @@ class VoiceApp:
             log.info("command %s: %s", rec.status, rec.as_dict())
         except Exception:
             log.exception("command crashed")
+            notify(EventType.ERROR)
             sounds.play("error")
         finally:
             notify(EventType.STATE, state=State.PAUSED if self.paused else State.LISTENING)
@@ -334,7 +385,7 @@ class VoiceApp:
         step("wake word", self.wake.load)
         step("speech-to-text", self.stt.load)
         step("LLM (Ollama)", self.brain.llm.check, " (fast commands still work)")
-        if not any(p.startswith("LLM") for p in problems):
+        if self.config.llm.preload and not any(p.startswith("LLM") for p in problems):
             step("LLM warm-up", self.brain.planner.warm_up, " (fast commands still work)")
         return problems
 
@@ -349,26 +400,30 @@ class VoiceApp:
             time.sleep(30)
             try:
                 self.brain.llm.check()
-                self.brain.planner.warm_up()
+                if self.config.llm.preload:
+                    self.brain.planner.warm_up()
             except LLMError:
                 continue
             log.info("LLM is ready now")
-            if self.tray is not None:
+            if self.tray is not None and not self._mic_lost:
                 self.tray.set_error(None)
             return
 
     def start_workers(self) -> None:
         self.running.set()
+        if self.overlay is not None:
+            subscribe(self.overlay.observe)
+            self.overlay.start()
         self.command_log.cleanup()
         threading.Thread(target=self._load_installed, name="installed-apps", daemon=True).start()
         problems = self.startup_check()
         for p in problems:
             log.warning("start-up check: %s", p)
-        fatal = [p for p in problems if not p.startswith("LLM")]
+        self._mic_lost = any(p.startswith("microphone") for p in problems)  # the audio loop keeps trying
         if self.tray is not None and problems:
             self.tray.set_error(problems[0])
             self.tray.notify("\n".join(problems), "Bindu: start-up problem")
-        if any(p.startswith("microphone") or p.startswith("wake word") for p in fatal):
+        if any(p.startswith("wake word") for p in problems):
             log.error("cannot listen; voice input disabled until restart")
         else:
             threading.Thread(target=self._audio_loop, name="audio", daemon=True).start()
@@ -383,8 +438,6 @@ class VoiceApp:
         log.info("Bindu is listening")
 
     def run(self) -> None:
-        from bindu.events import subscribe
-
         if self.tray is None:
             self.start_workers()
             try:
@@ -402,6 +455,8 @@ class VoiceApp:
         self.brain.stop()
         self.hub.stop()
         self.mic.stop()
+        if self.overlay is not None:
+            self.overlay.stop()
         log.info("Bindu stopped")
 
 

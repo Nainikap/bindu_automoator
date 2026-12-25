@@ -17,6 +17,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 
 - **Fast path:** fixed phrases such as "next page" or "volume up" skip the LLM and run instantly.
 - **LLM path:** anything else goes to a local model through Ollama (`127.0.0.1:11434`), which returns a JSON plan of at most 8 steps.
+- **On-screen pill:** saying "Jarvis" shows a small floating pill (listening, thinking, confirm, done). It is click-through and never takes focus. Preview it with `python -m bindu --overlay-demo`.
 - **Safety:** the LLM only proposes. Every step must be an allowed ability with valid arguments; sites come from an allow-list; apps outside `apps.yaml` are looked up in the Start menu; the first opening of those, misheard names, shutdown, restart, sleep and "close this window" wait for Enter. "Jarvis stop" or **Ctrl+Alt+J** cancels at any time.
 
 ## Status
@@ -29,7 +30,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 | 3 | LLM planner (typed text) | code done; golden-set score (`--golden`) waits for the model |
 | 4 | Speech-to-text, push-to-talk | done, checked on synthetic speech; needs your 10-command voice test |
 | 5 | Wake word | done, checked on synthetic speech; threshold tuning needs your voice |
-| 6 | Safety and tray UI | done |
+| 6 | Safety, tray UI and on-screen pill | done |
 | 7 | Packaged background app | `Bindu.exe` builds and starts; install task and a week of use to go |
 
 ## Requirements
@@ -37,7 +38,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 - Windows 10 or 11, 64-bit, run as a normal user (never as administrator)
 - Python 3.11, 64-bit
 - [Ollama](https://ollama.com) with a small tool-calling model, e.g. `ollama pull qwen3.5:4b`
-- About 4–5 GB of free RAM while running
+- About 1 GB of RAM while listening, plus 3–4 GB while the LLM is loaded
 
 ## Getting started
 
@@ -88,7 +89,7 @@ bindu/            the Python package, one module per pipeline part
   stt/            faster-whisper wrapper
   brain/          router, Ollama client, prompts, plan validation
   abilities/      everything Bindu is allowed to do (registry + abilities)
-  ui/             tray icon, global hotkeys, confirmations, beeps
+  ui/             tray icon, on-screen pill, global hotkeys, confirmations, beeps
   executor.py     runs plans, confirmations, stop
   app.py          wires everything together (threads, start-up check)
 config/           config.yaml, apps.yaml, sites.yaml, commands.yaml
@@ -102,7 +103,7 @@ docs/             architecture and build plan
 
 All settings are YAML and can be edited by hand:
 
-- `config/config.yaml`: wake word, audio, speech-to-text, LLM, executor, hotkeys, privacy
+- `config/config.yaml`: wake word, audio, speech-to-text, LLM, executor, hotkeys, on-screen pill, privacy
 - `config/apps.yaml`: apps that open without a question (other installed apps ask once, then join `%LOCALAPPDATA%\Bindu\learned_apps.yaml`)
 - `config/sites.yaml`: websites `open_url` may open, and search URLs
 - `config/commands.yaml`: fast-path phrases
@@ -113,10 +114,12 @@ To keep personal settings across rebuilds, copy a file to `%LOCALAPPDATA%\Bindu\
 
 ```powershell
 scripts\build.bat
-scripts\install_task.bat
+scripts\install_task.bat -Start
 ```
 
-`build.bat` installs the pinned requirements, runs the tests, builds `dist\Bindu\Bindu.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\Bindu\` and zips a backup. `install_task.bat` registers a Task Scheduler task that starts Bindu 30 seconds after you log on, without administrator rights.
+`build.bat` installs the pinned requirements, runs the tests, builds `dist\Bindu\Bindu.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\Bindu\` and zips a backup. `install_task.bat` registers a Task Scheduler task that starts Bindu 30 seconds after you log on, without administrator rights; `-Start` also starts it now. To remove it: `Unregister-ScheduledTask -TaskName Bindu`.
+
+The LLM loads only when a command needs it and is dropped 10 minutes after the last one (`llm.keep_alive`), so the first such command can take up to a minute. Set `llm.preload: true` and a longer `keep_alive` to trade 3–4 GB of RAM for speed. Fast-path commands never load it. If the microphone disappears (sleep, unplugged headset), Bindu reopens it by itself.
 
 ## Privacy
 

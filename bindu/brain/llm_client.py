@@ -83,6 +83,15 @@ class OllamaClient:
             raise LLMError(f"cannot reach Ollama at {self.cfg.host}: {e}") from e
         return [m.get("name", "") for m in r.json().get("models", [])]
 
+    def loaded(self) -> bool:
+        """Is the model in memory now?"""
+        try:
+            r = self.http.get("/api/ps", timeout=3.0)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise LLMError(f"cannot reach Ollama at {self.cfg.host}: {e}") from e
+        return any(self.cfg.model in (m.get("name"), m.get("model")) for m in r.json().get("models", []))
+
     def check(self) -> None:
         """Raise LLMError unless Ollama answers and the configured model is pulled."""
         names = self.models()

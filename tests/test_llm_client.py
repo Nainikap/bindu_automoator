@@ -25,7 +25,7 @@ def test_chat_sends_schema_and_returns_content():
     assert seen["format"] == {"type": "object"}
     assert seen["options"]["temperature"] == 0
     assert seen["stream"] is False and seen["think"] is False
-    assert seen["model"] == "qwen3.5:4b" and seen["keep_alive"] == "60m"
+    assert seen["model"] == "qwen3.5:4b" and seen["keep_alive"] == "10m"
 
 
 def test_missing_model():

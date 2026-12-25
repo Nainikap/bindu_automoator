@@ -15,6 +15,9 @@ class FakeLLM:
     def __init__(self, answer=None, error=None):
         self.answer, self.error = answer, error
 
+    def loaded(self):
+        return True
+
     def chat(self, messages, schema):
         if self.error:
             raise self.error

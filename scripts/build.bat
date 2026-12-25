@@ -30,7 +30,8 @@ pyinstaller --noconfirm --clean --onedir --windowed --name Bindu %ICON% ^
     bindu\__main__.py || exit /b 1
 
 echo [4/5] Installing to %LOCALAPPDATA%\Programs\Bindu
-robocopy dist\Bindu "%LOCALAPPDATA%\Programs\Bindu" /MIR /NFL /NDL /NJH /NJS >nul
+tasklist /FI "IMAGENAME eq Bindu.exe" | find /I "Bindu.exe" >nul && (echo Bindu is running: quit it from the tray icon, then run this again. & exit /b 1)
+robocopy dist\Bindu "%LOCALAPPDATA%\Programs\Bindu" /MIR /R:3 /W:2 /NFL /NDL /NJH /NJS >nul
 if errorlevel 8 (echo Copy failed. & exit /b 1)
 
 echo [5/5] Backup zip

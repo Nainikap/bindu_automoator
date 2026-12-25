@@ -52,7 +52,10 @@ class LlmConfig(_Strict):
     model: str = "qwen3.5:4b"
     timeout_s: int = Field(30, ge=1, le=120)
     max_steps: int = Field(8, ge=1, le=8)
-    keep_alive: str = "60m"
+    # False: load the model when a command needs it, and let it go after
+    # `keep_alive` without one. True: load it at start-up.
+    preload: bool = False
+    keep_alive: str = "10m"
     # None = use whatever context Ollama has loaded. A value that differs from
     # the loaded one makes Ollama reload the whole model (minutes on battery).
     num_ctx: int | None = Field(None, ge=2048, le=32768)
@@ -69,6 +72,11 @@ class HotkeysConfig(_Strict):
     push_to_talk: str = "ctrl+alt+space"
 
 
+class UiConfig(_Strict):
+    overlay: bool = True
+    overlay_position: Literal["bottom", "top"] = "bottom"
+
+
 class PrivacyConfig(_Strict):
     keep_audio: bool = False
     log_days: int = Field(7, ge=1, le=365)
@@ -81,6 +89,7 @@ class Config(_Strict):
     llm: LlmConfig = LlmConfig()
     executor: ExecutorConfig = ExecutorConfig()
     hotkeys: HotkeysConfig = HotkeysConfig()
+    ui: UiConfig = UiConfig()
     privacy: PrivacyConfig = PrivacyConfig()
 
 

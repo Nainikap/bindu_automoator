@@ -1,9 +1,12 @@
 # Registers the "Bindu" scheduled task for the current user.
 # Trigger: at log on, 30 s delay. Runs as a normal user, only when logged on.
 # Restarts every minute on failure (up to 3 times); no time limit; works on battery.
+# Priority 5 = normal: the default for tasks (7) makes listening lag on a busy laptop.
+# -Start also starts it now.
 
 param(
-    [string]$Exe = "$env:LOCALAPPDATA\Programs\Bindu\Bindu.exe"
+    [string]$Exe = "$env:LOCALAPPDATA\Programs\Bindu\Bindu.exe",
+    [switch]$Start
 )
 
 if (-not (Test-Path $Exe)) {
@@ -24,6 +27,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -RestartCount 3 `
     -RestartInterval (New-TimeSpan -Minutes 1) `
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -Priority 5 `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries
 
@@ -31,3 +35,8 @@ Register-ScheduledTask -TaskName "Bindu" -Trigger $trigger -Action $action `
     -Principal $principal -Settings $settings -Force | Out-Null
 
 Write-Host "Task 'Bindu' registered: starts $Exe 30 s after you log on."
+
+if ($Start) {
+    Start-ScheduledTask -TaskName "Bindu"
+    Write-Host "Started."
+}

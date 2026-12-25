@@ -7,6 +7,7 @@
     python -m bindu --wake-test      print wake-word scores while you talk
     python -m bindu --listen         push-to-talk free test: say one command, see the text
     python -m bindu --download-models  fetch wake-word and Whisper models for offline use
+    python -m bindu --overlay-demo   show the floating pill in each of its states
     python -m bindu --golden         score the LLM planner on tests/commands_golden.yaml
 
 Add --dry-run to log actions instead of doing them.
@@ -30,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bindu", description="Offline voice assistant for Windows.")
     p.add_argument("--version", action="version", version=f"Bindu {__version__}")
     mode = p.add_mutually_exclusive_group()
-    for flag in ("console", "check", "mic-test", "wake-test", "listen", "download-models", "golden"):
+    for flag in ("console", "check", "mic-test", "wake-test", "listen", "download-models", "overlay-demo", "golden"):
         mode.add_argument(f"--{flag}", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="log actions instead of doing them")
     p.add_argument("--no-tray", action="store_true", help="run the assistant without a tray icon")
@@ -55,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         return listen(config)
     if args.download_models:
         return download_models(config)
+    if args.overlay_demo:
+        return overlay_demo(config)
     if args.golden:
         from bindu.golden import run_golden
 
@@ -75,6 +78,8 @@ def run_app(config, dry_run: bool, tray: bool) -> int:
         VoiceApp(config, dry_run=dry_run, with_tray=tray).run()
     except Exception:
         log.exception("Bindu crashed")
+        if getattr(sys, "frozen", False):
+            return 1  # an error box would keep the process alive, and so keep it from being restarted
         raise
     finally:
         release()
@@ -223,6 +228,31 @@ def listen(config) -> int:
                     break
             text = stt.transcribe(rec.audio())
             print(f"  [{rec.stop_reason}, {rec.elapsed_ms} ms audio, {stt.last_ms} ms to transcribe] {text!r}")
+
+
+def overlay_demo(config) -> int:
+    from bindu.events import Event, EventType, State
+    from bindu.ui.overlay import Overlay
+
+    overlay = Overlay(config.ui.overlay_position)
+    overlay.start()
+
+    def show(seconds: float, type_: EventType, **data) -> None:
+        overlay.observe(Event(type_, data))
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            overlay.set_level(abs(time.monotonic() % 0.8 - 0.4) * 0.7)  # pretend you are talking
+            time.sleep(0.05)
+
+    show(2.5, EventType.WAKE)
+    show(0.6, EventType.UTTERANCE, speech=True)
+    show(2.0, EventType.TRANSCRIPT, text="open notepad and type hello")
+    show(1.5, EventType.STATE, state=State.ACTING)
+    show(2.5, EventType.CONFIRM_REQUEST, text="close Notepad?")
+    show(1.8, EventType.COMMAND_DONE, status="done", heard="open notepad and type hello")
+    show(2.8, EventType.COMMAND_DONE, status="rejected", heard="order me a pizza")
+    overlay.stop()
+    return 0
 
 
 def download_models(config) -> int:

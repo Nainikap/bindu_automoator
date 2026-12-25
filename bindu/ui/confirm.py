@@ -42,7 +42,7 @@ class KeyConfirmer:
 
     def __call__(self, plan: ValidPlan) -> bool | None:
         text = describe(plan)
-        notify(EventType.CONFIRM_REQUEST, plan=plan.as_dict())
+        notify(EventType.CONFIRM_REQUEST, plan=plan.as_dict(), text=", ".join(map(_question, plan.risky)))
         sounds.play("confirm")
         log.info("confirm %s: press Enter to go, Esc to cancel (%d s)", text, int(self.timeout_s))
         if self.tray is not None:

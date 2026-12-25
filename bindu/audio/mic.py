@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import time
 from collections import deque
 
 import numpy as np
@@ -28,6 +29,7 @@ class Mic:
         self.ring: deque[np.ndarray] = deque(maxlen=RING_FRAMES)
         self.dropped = 0
         self._stream = None
+        self._last_frame = 0.0
 
     def start(self) -> None:
         import sounddevice as sd
@@ -41,11 +43,13 @@ class Mic:
             callback=self._callback,
         )
         self._stream.start()
+        self._last_frame = time.monotonic()
         log.info("microphone open: %s", self.device_name())
 
     def _callback(self, indata, _frames, _time, status) -> None:
         if status:
             log.debug("mic status: %s", status)
+        self._last_frame = time.monotonic()
         frame = indata[:, 0].copy()
         self.ring.append(frame)
         try:
@@ -58,6 +62,27 @@ class Mic:
             return self.frames.get(timeout=timeout)
         except queue.Empty:
             return None
+
+    def silent_for(self) -> float:
+        """Seconds since the microphone last delivered anything (even silence)."""
+        return time.monotonic() - self._last_frame
+
+    def reopen(self) -> None:
+        """Open the microphone again after sleep, or after it was unplugged."""
+        import sounddevice as sd
+
+        self._last_frame = time.monotonic()  # so a failed try waits before the next one
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.abort()
+                stream.close()
+            except Exception:
+                log.debug("closing the old microphone stream failed", exc_info=True)
+        sd._terminate()  # PortAudio lists the devices only once, when it starts
+        sd._initialize()
+        self.clear()
+        self.start()
 
     def clear(self) -> None:
         while not self.frames.empty():

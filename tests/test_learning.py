@@ -17,6 +17,9 @@ class FakeLLM:
     def __init__(self, answer=None):
         self.answer = answer
 
+    def loaded(self):
+        return True
+
     def chat(self, messages, schema):
         return json.dumps(self.answer)
 

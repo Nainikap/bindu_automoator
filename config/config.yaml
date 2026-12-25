@@ -21,7 +21,8 @@ llm:
   model: qwen3.5:4b           # any Ollama model with structured output (`ollama list`)
   timeout_s: 30                # a 4B model on battery can need 10+ s
   max_steps: 8
-  keep_alive: 60m             # keep the model in memory between commands
+  preload: false              # true = load the model at start-up (~3.4 GB of RAM) instead of on first use
+  keep_alive: 10m             # free the model's memory after this long without an LLM command
   num_ctx: null               # null = keep Ollama's loaded context (changing it reloads the model)
   think: false                # Qwen3 thinking mode off: much faster plans
 
@@ -32,6 +33,10 @@ executor:
 hotkeys:
   panic: ctrl+alt+j           # cancels the remaining steps
   push_to_talk: ctrl+alt+space
+
+ui:
+  overlay: true               # the floating pill: listening, thinking, done
+  overlay_position: bottom    # or top
 
 privacy:
   keep_audio: false           # never write audio to disk unless true
