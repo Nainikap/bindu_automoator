@@ -1,6 +1,7 @@
 # Registers the "Bindu" scheduled task for the current user.
 # Trigger: at log on, 30 s delay. Runs as a normal user, only when logged on.
-# Restarts every minute on failure (up to 3 times); no time limit; works on battery.
+# `--supervise` restarts Bindu after a crash: the task's own restart settings only cover
+# a failed launch. No time limit; works on battery.
 # Priority 5 = normal: the default for tasks (7) makes listening lag on a busy laptop.
 # -Start also starts it now.
 
@@ -19,7 +20,7 @@ $user = "$env:USERDOMAIN\$env:USERNAME"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $trigger.Delay = "PT30S"
 
-$action = New-ScheduledTaskAction -Execute $Exe -WorkingDirectory (Split-Path $Exe)
+$action = New-ScheduledTaskAction -Execute $Exe -Argument "--supervise" -WorkingDirectory (Split-Path $Exe)
 
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 

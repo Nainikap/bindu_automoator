@@ -117,7 +117,7 @@ scripts\build.bat
 scripts\install_task.bat -Start
 ```
 
-`build.bat` installs the pinned requirements, runs the tests, builds `dist\Bindu\Bindu.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\Bindu\` and zips a backup. `install_task.bat` registers a Task Scheduler task that starts Bindu 30 seconds after you log on, without administrator rights; `-Start` also starts it now. To remove it: `Unregister-ScheduledTask -TaskName Bindu`.
+`build.bat` installs the pinned requirements, runs the tests, builds `dist\Bindu\Bindu.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\Bindu\` and zips a backup. `install_task.bat` registers a Task Scheduler task that starts Bindu 30 seconds after you log on, without administrator rights; `-Start` also starts it now. A small watchdog (`--supervise`) restarts Bindu if it crashes; **Quit Bindu** in the tray menu stops both until the next login. To remove it: `Unregister-ScheduledTask -TaskName Bindu`.
 
 The LLM loads only when a command needs it and is dropped 10 minutes after the last one (`llm.keep_alive`), so the first such command can take up to a minute. Set `llm.preload: true` and a longer `keep_alive` to trade 3–4 GB of RAM for speed. Fast-path commands never load it. If the microphone disappears (sleep, unplugged headset), Bindu reopens it by itself.
 

@@ -10,6 +10,7 @@
     python -m bindu --overlay-demo   show the floating pill in each of its states
     python -m bindu --golden         score the LLM planner on tests/commands_golden.yaml
 
+`--supervise` runs the assistant and restarts it after a crash (used at login).
 Add --dry-run to log actions instead of doing them.
 """
 
@@ -31,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bindu", description="Offline voice assistant for Windows.")
     p.add_argument("--version", action="version", version=f"Bindu {__version__}")
     mode = p.add_mutually_exclusive_group()
-    for flag in ("console", "check", "mic-test", "wake-test", "listen", "download-models", "overlay-demo", "golden"):
+    for flag in ("console", "check", "mic-test", "wake-test", "listen", "download-models", "overlay-demo", "golden", "supervise"):
         mode.add_argument(f"--{flag}", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="log actions instead of doing them")
     p.add_argument("--no-tray", action="store_true", help="run the assistant without a tray icon")
@@ -42,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
 
     setup_logging(LOG_DIR, console=args.verbose and sys.stdout is not None,
                   level=logging.DEBUG if args.verbose else logging.INFO)
+    if args.supervise:
+        from bindu.watchdog import supervise
+
+        return supervise()
     config = load_config()
 
     if args.console:
@@ -67,12 +72,13 @@ def main(argv: list[str] | None = None) -> int:
 
 def run_app(config, dry_run: bool, tray: bool) -> int:
     from bindu.app import VoiceApp, single_instance
+    from bindu.watchdog import ALREADY_RUNNING
 
     release = single_instance()
     if release is None:
         log.warning("Bindu is already running")
         print("Bindu is already running.")
-        return 1
+        return ALREADY_RUNNING
     try:
         log.info("Bindu %s starting (dry run: %s)", __version__, dry_run)
         VoiceApp(config, dry_run=dry_run, with_tray=tray).run()
