@@ -17,7 +17,7 @@ mic → wake word → record (VAD) → faster-whisper → router ─┬─ fast 
 
 - **Fast path:** fixed phrases such as "next page" or "volume up" skip the LLM and run instantly.
 - **LLM path:** anything else goes to a local model through Ollama (`127.0.0.1:11434`), which returns a JSON plan of at most 8 steps.
-- **On-screen pill:** saying "Jarvis" shows a small floating pill (listening, thinking, confirm, done). It is click-through and never takes focus. Preview it with `python -m bindu --overlay-demo`.
+- **On-screen pill:** saying "Jarvis" shows a small floating pill (listening, thinking, confirm, done). It is click-through and never takes focus. The × on its corner closes it at once and cancels what it was doing. Preview it with `python -m bindu --overlay-demo`.
 - **Safety:** the LLM only proposes. Every step must be an allowed ability with valid arguments; sites come from an allow-list; apps outside `apps.yaml` are looked up in the Start menu; the first opening of those, misheard names, shutdown, restart, sleep and "close this window" wait for Enter. "Jarvis stop" or **Ctrl+Alt+J** cancels at any time.
 
 ## Status

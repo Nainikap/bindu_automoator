@@ -216,7 +216,7 @@ class VoiceApp:
         if config.ui.overlay:
             from bindu.ui.overlay import Overlay
 
-            self.overlay = Overlay(config.ui.overlay_position, config.audio.max_record_s + 2)
+            self.overlay = Overlay(config.ui.overlay_position, config.audio.max_record_s + 2, self.dismiss)
         backend: Backend = DryRunBackend() if dry_run else _windows_backend()
         self.command_log = CommandLog(LOG_DIR, config.privacy.log_days)
         self.brain = Brain(config, backend, KeyConfirmer(self.hub, self.tray, config.executor.confirm_timeout_s),
@@ -239,6 +239,8 @@ class VoiceApp:
         self._ptt_released = threading.Event()
         self._command_thread: threading.Thread | None = None
         self._mic_lost = False
+        self._recording_no = 0  # × makes the current number stale, so its audio is dropped
+        self._drop_recording = threading.Event()
 
     # --- control ------------------------------------------------------------
     def set_paused(self, paused: bool) -> None:
@@ -256,6 +258,16 @@ class VoiceApp:
         self.hub.answer(False)
         sounds.play("cancel")
 
+    def dismiss(self, layer: str) -> None:
+        """× on the pill: cancel what it was showing."""
+        log.info("closed with x (%s)", layer)
+        if layer in ("listen", "hear"):
+            self._recording_no += 1
+            self._drop_recording.set()
+        elif layer == "work":
+            self.brain.stop()
+            self.hub.answer(False)
+
     def _ptt_start(self) -> None:
         if not self.paused:
             self._ptt_released.clear()
@@ -267,7 +279,7 @@ class VoiceApp:
     # --- threads ------------------------------------------------------------
     def _audio_loop(self) -> None:
         recording = False
-        started = 0.0
+        number = 0
         while self.running.is_set():
             frame = self.mic.read(0.5)
             if frame is None:
@@ -277,18 +289,22 @@ class VoiceApp:
                 continue
             if self.paused and not recording:
                 continue
+            if recording and self._drop_recording.is_set():
+                recording = False
+                self.wake.reset()
             if not recording:
+                self._drop_recording.clear()
                 if self._ptt.is_set():
                     self._ptt.clear()
                     self.recorder.start(hold=True)
-                    recording, started = True, time.perf_counter()
+                    recording, number = True, self._recording_no
                     notify(EventType.WAKE)
                     sounds.play("wake")
                 elif self.wake.detect(frame):
                     log.info("wake word (score %.2f)", self.wake.last_score)
-                    notify(EventType.WAKE, score=self.wake.last_score)
                     self.recorder.start(hold=False)
-                    recording, started = True, time.perf_counter()
+                    recording, number = True, self._recording_no
+                    notify(EventType.WAKE, score=self.wake.last_score)
                     sounds.play("wake")
                 continue
             if self.overlay is not None:
@@ -302,7 +318,7 @@ class VoiceApp:
                 speech = self.recorder.has_speech or self.recorder.hold
                 notify(EventType.UTTERANCE, speech=speech)
                 if speech:
-                    self.utterances.put((self.recorder.audio(), int((time.perf_counter() - started) * 1000)))
+                    self.utterances.put((self.recorder.audio(), number))
                 else:
                     log.info("woke up but heard nothing")
                     sounds.play("error")
@@ -328,8 +344,10 @@ class VoiceApp:
     def _speech_loop(self) -> None:
         while self.running.is_set():
             try:
-                audio, _rec_ms = self.utterances.get(timeout=0.5)
+                audio, number = self.utterances.get(timeout=0.5)
             except queue.Empty:
+                continue
+            if number != self._recording_no:
                 continue
             try:
                 text = self.stt.transcribe(audio)
@@ -337,6 +355,8 @@ class VoiceApp:
                 log.exception("speech-to-text failed")
                 notify(EventType.ERROR, text="I couldn't make out the words")
                 sounds.play("error")
+                continue
+            if number != self._recording_no:  # × was clicked meanwhile
                 continue
             log.info("heard: %r (%d ms)", text, self.stt.last_ms)
             notify(EventType.TRANSCRIPT, text=text)

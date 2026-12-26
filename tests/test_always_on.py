@@ -115,3 +115,80 @@ def test_a_lost_microphone_is_reopened():
     for _ in range(3):
         app._reopen_mic()
     assert app.tray.errors == ["no microphone", None] and not app._mic_lost
+
+
+class Loop:
+    """A VoiceApp with fake parts: wakes on the first frame, records until `done`."""
+
+    def __init__(self, transcribing=lambda: None):
+        import queue
+
+        import numpy as np
+
+        self.app = app = VoiceApp.__new__(VoiceApp)
+        self.done, self.handled, self.stopped = threading.Event(), [], []
+        woke = iter([True])
+        frame = np.zeros(1280, np.int16)
+        app.mic = type("M", (), {"read": lambda s, t: threading.Event().wait(0.002) or frame})()
+        app.wake = type("W", (), {"last_score": 1.0, "reset": lambda s: None,
+                                  "detect": lambda s, f: next(woke, False)})()
+        app.recorder = type("R", (), {"hold": False, "has_speech": True, "start": lambda s, hold: None,
+                                      "feed": lambda s, f: self.done.is_set(), "audio": lambda s: frame})()
+        app.stt = type("S", (), {"last_ms": 1, "transcribe": lambda s, a: transcribing() or "next page"})()
+        app.brain = type("B", (), {"busy": False, "stop": lambda s: self.stopped.append(1),
+                                   "router": type("Rt", (), {"route": lambda s, t: type("K", (), {"kind": "x"})})()})()
+        app.hub = type("H", (), {"answer": lambda s, v: self.stopped.append(v)})()
+        app._run_command = lambda text, timing: self.handled.append(text)
+        app.overlay = app.tray = None
+        app.paused, app._recording_no, app.utterances = False, 0, queue.Queue()
+        app.running, app._ptt, app._ptt_released, app._drop_recording = (threading.Event() for _ in range(4))
+        app.running.set()
+        self.threads = [threading.Thread(target=t, daemon=True) for t in (app._audio_loop, app._speech_loop)]
+        for t in self.threads:
+            t.start()
+
+    def finish(self):
+        threading.Event().wait(0.15)
+        self.app.running.clear()
+        for t in self.threads:
+            t.join(2)
+        return self.handled
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch):
+    from bindu.ui import sounds
+
+    monkeypatch.setattr(sounds, "enabled", False)
+
+
+def test_a_recording_becomes_a_command():
+    loop = Loop()
+    threading.Event().wait(0.05)
+    loop.done.set()
+    assert loop.finish() == ["next page"]
+
+
+def test_x_while_listening_throws_the_recording_away():
+    loop = Loop()
+    threading.Event().wait(0.05)
+    loop.app.dismiss("listen")
+    loop.done.set()
+    assert loop.finish() == [] and loop.stopped == []
+
+
+def test_x_while_transcribing_throws_the_words_away():
+    entered, go = threading.Event(), threading.Event()
+    loop = Loop(transcribing=lambda: entered.set() or go.wait(2) and None)
+    loop.done.set()
+    assert entered.wait(2)
+    loop.app.dismiss("hear")
+    go.set()
+    assert loop.finish() == []
+
+
+def test_x_on_a_command_stops_it_and_answers_no():
+    loop = Loop()
+    loop.app.dismiss("work")
+    assert loop.stopped == [1, False]
+    loop.finish()

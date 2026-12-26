@@ -103,3 +103,50 @@ def test_real_window_never_takes_focus_and_goes_away():
     assert visible and hwnd not in seen
     assert overlay.hwnd is None and not user32.IsWindow(hwnd)
     overlay.stop()
+
+
+def test_x_closes_listening_but_not_the_command_underneath(play):
+    play(EventType.TRANSCRIPT, text="long one")
+    play(EventType.STATE, state=State.ACTING)
+    play(EventType.WAKE)
+    assert play.model.dismiss(1) == "listen"
+    assert play.model.view(1).kind == "acting"
+
+
+def test_x_on_a_command_stays_closed_until_the_next_one(play):
+    play(EventType.TRANSCRIPT, text="long one")
+    assert play.model.dismiss(1) == "work"
+    assert play(EventType.STATE, 2, state=State.THINKING) is None
+    assert play(EventType.CONFIRM_REQUEST, 2, text="close Claude?") is None
+    assert play(EventType.COMMAND_DONE, 3, status="cancelled") is None
+    play(EventType.STATE, 3, state=State.LISTENING)
+    assert play(EventType.WAKE, 4).kind == "listening"
+    assert play(EventType.TRANSCRIPT, 4, text="next page") is not None
+    play(EventType.UTTERANCE, 4, speech=True)
+    assert play(EventType.COMMAND_DONE, 5, status="done").kind == "done"
+
+
+def test_x_with_nothing_shown(play):
+    assert play.model.dismiss(0) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real window")
+def test_clicking_x_closes_the_real_window_at_once():
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32")
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+    closed = []
+    overlay = Overlay(on_dismiss=closed.append)
+    overlay.start()
+    overlay.observe(Event(EventType.WAKE))
+    end = time.monotonic() + 3
+    while overlay.close_hwnd is None and time.monotonic() < end:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    user32.PostMessageW(overlay.close_hwnd, 0x201, 1, 0)
+    clicked = time.monotonic()
+    while overlay.hwnd is not None and time.monotonic() < end:
+        time.sleep(0.005)
+    assert closed == ["listen"] and time.monotonic() - clicked < 0.15
+    overlay.stop()

@@ -6,6 +6,9 @@ It must never take focus: Bindu types into whichever window is in front. So it
 is a non-activating, click-through, layered window, and it only exists while
 something is shown (an idle Bindu has no window and draws nothing).
 
+The × on its corner is a second tiny window, the only part that takes clicks
+(but still never focus). It closes the pill at once and cancels what it showed.
+
 `OverlayModel` decides what to show (plain logic, no Windows calls);
 `Overlay` draws it from its own thread.
 """
@@ -20,7 +23,7 @@ import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -51,6 +54,7 @@ class OverlayModel:
         self.max_listen_s = max_listen_s
         self._layers: dict[str, tuple[View, float | None]] = {}
         self._heard = ""
+        self._muted = False  # × was clicked: say nothing more about the running command
         self._lock = threading.Lock()
 
     def view(self, now: float | None = None) -> View | None:
@@ -63,6 +67,17 @@ class OverlayModel:
                 if until is None or now < until:
                     return view
                 del self._layers[name]
+        return None
+
+    def dismiss(self, now: float | None = None) -> str | None:
+        """Close what is shown now. Returns its layer, so the caller knows what to cancel."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            for name in LAYERS:
+                view, until = self._layers.pop(name, (None, None))
+                if view is not None and (until is None or now < until):
+                    self._muted = self._muted or name == "work"
+                    return name
         return None
 
     def observe(self, event: Event, now: float | None = None) -> None:
@@ -78,6 +93,14 @@ class OverlayModel:
             self._layers.pop(name, None)
 
     def _observe(self, type_: EventType, data: dict[str, Any], now: float) -> None:
+        if self._muted:
+            idle = type_ == EventType.STATE and data["state"] in (State.LISTENING, State.PAUSED)
+            if type_ == EventType.COMMAND_DONE or idle:
+                self._muted = False
+                self._drop("hear", "work")
+                return
+            if type_ in (EventType.STATE, EventType.CONFIRM_REQUEST, EventType.CONFIRM_RESPONSE):
+                return
         if type_ == EventType.WAKE:
             self._drop("flash")
             self._show("listen", "listening", "Listening…", now + self.max_listen_s)
@@ -89,7 +112,7 @@ class OverlayModel:
                 self._show("flash", "error", "I didn't hear anything", now + 1.6)
         elif type_ == EventType.TRANSCRIPT:
             self._drop("hear")
-            if data.get("text") and "work" not in self._layers:
+            if data.get("text") and "work" not in self._layers and not self._muted:
                 self._heard = data["text"]
                 self._show("work", "thinking", self._quoted(), now + 60)
         elif type_ == EventType.STATE:
@@ -222,11 +245,38 @@ def render(view: View, t: float, level: float = 0.0, scale: float = 1.0) -> np.n
     return out
 
 
+CLOSE = 22  # diameter of the × at 100% scaling
+
+
+@lru_cache(maxsize=4)
+def close_button(scale: float, hot: bool) -> np.ndarray:
+    """The × as premultiplied BGRA; red while the pointer is on it."""
+    from PIL import Image, ImageDraw
+
+    size = round(CLOSE * scale)
+    big = size * 4
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse((2, 2, big - 3, big - 3), fill=(220, 50, 50, 255) if hot else (74, 74, 84, 255),
+              outline=(255, 255, 255, 70), width=max(1, big // 28))
+    a, b = big * 0.34, big * 0.66
+    for line in ((a, a, b, b), (a, b, b, a)):
+        d.line(line, fill=(250, 250, 255, 255), width=max(2, big // 11))
+    rgba = np.asarray(img.resize((size, size), Image.LANCZOS), np.float32)
+    out = np.empty((size, size, 4), np.uint8)
+    out[..., :3] = rgba[..., 2::-1] * (rgba[..., 3:] / 255)
+    out[..., 3] = rgba[..., 3]
+    return out
+
+
 # --- the window ------------------------------------------------------------------
 
 WS_POPUP = 0x80000000
 WS_EX = 0x00080000 | 0x08000000 | 0x00000020 | 0x00000080 | 0x00000008
 #       LAYERED      NOACTIVATE   TRANSPARENT  TOOLWINDOW   TOPMOST
+WS_EX_TRANSPARENT = 0x20
+SS_NOTIFY = 0x100  # a "Static" window ignores the mouse without it
+WM_LBUTTONDOWN = 0x201
 FPS = 30
 FADE_S = 0.16
 
@@ -263,6 +313,7 @@ class _Win32:
         u.DestroyWindow.argtypes = [H]
         u.ShowWindow.argtypes = [H, I]
         u.GetForegroundWindow.restype = H
+        u.GetCursorPos.argtypes = [P(wintypes.POINT)]
         u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [H, wintypes.DWORD], H
         u.GetMonitorInfoW.argtypes = [H, P(_MONITORINFO)]
         u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -294,17 +345,26 @@ class _Win32:
         self.shcore.GetDpiForMonitor(monitor, 0, ctypes.byref(dx), ctypes.byref(dy))
         return info.rcWork, dx.value / 96
 
-    def create(self) -> int:
+    def pointer(self) -> tuple[int, int]:
+        p = wintypes.POINT(-1, -1)
+        self.user32.GetCursorPos(ctypes.byref(p))
+        return p.x, p.y
+
+    def create(self, clickable: bool = False) -> int:
         # "Static" is a built-in window class: nothing to register, no Python window procedure.
-        hwnd = self.user32.CreateWindowExW(WS_EX, "Static", "", WS_POPUP, 0, 0, 1, 1, None, None, None, None)
+        ex, style = (WS_EX & ~WS_EX_TRANSPARENT, WS_POPUP | SS_NOTIFY) if clickable else (WS_EX, WS_POPUP)
+        hwnd = self.user32.CreateWindowExW(ex, "Static", "", style, 0, 0, 1, 1, None, None, None, None)
         if not hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
         return hwnd
 
-    def pump(self) -> None:
-        msg = wintypes.MSG()
+    def pump(self, button: int) -> bool:
+        """Handle waiting window messages. True if `button` was clicked."""
+        msg, clicked = wintypes.MSG(), False
         while self.user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+            clicked = clicked or (msg.hWnd == button and msg.message == WM_LBUTTONDOWN)
             self.user32.DispatchMessageW(ctypes.byref(msg))
+        return clicked
 
     def paint(self, hwnd: int, frame: np.ndarray, x: int, y: int, opacity: float) -> None:
         h, w = frame.shape[:2]
@@ -332,10 +392,14 @@ class _Win32:
 
 
 class Overlay:
-    def __init__(self, position: str = "bottom", max_listen_s: float = 12):
+    def __init__(self, position: str = "bottom", max_listen_s: float = 12,
+                 on_dismiss: Callable[[str], None] | None = None):
+        """`on_dismiss(layer)` is called when × closed something (see OverlayModel.dismiss)."""
         self.position = position
+        self.on_dismiss = on_dismiss
         self.model = OverlayModel(max_listen_s)
         self.hwnd: int | None = None  # set only while visible
+        self.close_hwnd: int | None = None
         self._level = 0.0
         self._changed = threading.Event()
         self._stop = threading.Event()
@@ -382,7 +446,8 @@ class Overlay:
         """Draw until there is nothing left to show, then fade out."""
         area, scale = win.screen()
         moving = win.animations_on()
-        self.hwnd = hwnd = win.create()
+        hwnd, close = win.create(), win.create(clickable=True)
+        self.hwnd, self.close_hwnd = hwnd, close
         try:
             started = last = time.perf_counter()
             opacity, level, shown, visible = 0.0, 0.0, None, False
@@ -402,12 +467,30 @@ class Overlay:
                 margin = round(24 * scale)
                 x = (area.left + area.right - w) // 2
                 y = area.top + margin if self.position == "top" else area.bottom - h - margin
+                size = round(CLOSE * scale)
+                cx, cy = x + w - round(size * 0.72), y - round(size * 0.28)
+                px, py = win.pointer()
+                hot = cx <= px < cx + size and cy <= py < cy + size
                 win.paint(hwnd, frame, x, y, max(0.0, opacity))
+                win.paint(close, close_button(scale, hot), cx, cy, max(0.0, opacity))
                 if not visible:  # only once painted, or it would flash black
                     win.user32.ShowWindow(hwnd, 8)  # SW_SHOWNA: show without activating
+                    win.user32.ShowWindow(close, 8)
                     visible = True
-                win.pump()
+                if win.pump(close):
+                    self._dismiss()
+                    if self.model.view() is None:
+                        return  # gone at once, no fade
                 time.sleep(max(0.0, 1 / FPS - (time.perf_counter() - now)))
         finally:
-            self.hwnd = None
+            self.hwnd = self.close_hwnd = None
+            win.user32.DestroyWindow(close)
             win.user32.DestroyWindow(hwnd)
+
+    def _dismiss(self) -> None:
+        layer = self.model.dismiss()
+        if layer and self.on_dismiss is not None:
+            try:
+                self.on_dismiss(layer)
+            except Exception:
+                log.exception("could not cancel")

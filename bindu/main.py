@@ -240,7 +240,7 @@ def overlay_demo(config) -> int:
     from bindu.events import Event, EventType, State
     from bindu.ui.overlay import Overlay
 
-    overlay = Overlay(config.ui.overlay_position)
+    overlay = Overlay(config.ui.overlay_position, on_dismiss=lambda layer: print(f"closed with x ({layer})"))
     overlay.start()
 
     def show(seconds: float, type_: EventType, **data) -> None:
